@@ -12,8 +12,13 @@ import {
   EMPTY_ASSETS,
   FORMAT_PRESETS,
   FORMATS,
+  hitCard,
+  panBackground,
+  panCard,
   renderScene,
   STEAM_LOGO_URL,
+  zoomBackground,
+  zoomCard,
   type CardAssets,
   type CardOptions,
   type Drawable,
@@ -21,7 +26,7 @@ import {
 } from "@/lib/render";
 import { findTheme, normalizeHex, THEMES } from "@/lib/themes";
 import { ALL_STATS, type StatKey, type SteamProfile } from "@/lib/types";
-import { useBackgroundGestures } from "./useBackgroundGestures";
+import { usePreviewGestures } from "./usePreviewGestures";
 
 const STORAGE_KEY = "playercard:v1";
 const HINT_KEY = "playercard:gesture-hint";
@@ -418,24 +423,37 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
   }, [model, opts, assets, safeZone]);
 
   /* ---------- gestures on the preview ---------- */
-  useBackgroundGestures(
-    canvasRef,
-    () => (recorderRef.current ? null : stateRef.current.assets.background),
-    setOpts,
-    () =>
-      setOpts((o) => ({
-        ...o,
-        bgX: 50,
-        bgY: FORMAT_PRESETS[o.format].bgY,
-        bgZoom: 1,
-        tileSize: DEFAULT_OPTIONS.tileSize,
-      })),
-    () => {
+  // The card is drawn over the background: a gesture that starts on the card moves
+  // the card, anywhere else it moves the background.
+  usePreviewGestures(canvasRef, {
+    enabled: () => !recorderRef.current,
+    hitCard: (px, py) => hitCard(stateRef.current.model, stateRef.current.opts, px, py),
+    hasBackground: () => !!stateRef.current.assets.background,
+    pan: (target, dx, dy) => {
+      const { model, assets } = stateRef.current;
+      const bg = assets.background;
+      setOpts((o) =>
+        target === "card"
+          ? { ...o, ...panCard(model, o, dx, dy) }
+          : bg
+            ? { ...o, ...panBackground(o, bg, dx, dy) }
+            : o,
+      );
+    },
+    zoom: (target, factor) =>
+      setOpts((o) => ({ ...o, ...(target === "card" ? zoomCard(o, factor) : zoomBackground(o, factor)) })),
+    reset: (target) =>
+      setOpts((o) =>
+        target === "card"
+          ? { ...o, cardX: FORMAT_PRESETS[o.format].cardX, cardY: FORMAT_PRESETS[o.format].cardY, cardScale: 1 }
+          : { ...o, bgX: 50, bgY: FORMAT_PRESETS[o.format].bgY, bgZoom: 1, tileSize: DEFAULT_OPTIONS.tileSize },
+      ),
+    onInteract: () => {
       if (hintSeen) return;
       setHintSeen(true);
       localStorage.setItem(HINT_KEY, "1");
     },
-  );
+  });
 
   /* ---------- preview loop ---------- */
   useEffect(() => {
@@ -561,6 +579,11 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
   const activeTheme = findTheme(opts.base, opts.accent);
   const fmt = FORMATS[opts.format];
   const horizontal = fmt.w > fmt.h;
+  // the position buttons are shortcuts; after a free drag none of them is active
+  const mainAxis = horizontal ? opts.cardX : opts.cardY;
+  const crossAxis = horizontal ? opts.cardY : opts.cardX;
+  const snappedPosition =
+    crossAxis !== 50 ? "" : mainAxis === 0 ? "start" : mainAxis === 50 ? "center" : mainAxis === 100 ? "end" : "";
   const availableStats = ALL_STATS.filter((k) => typeof profile.stats[k] === "number");
   const toggleStat = (k: StatKey) => {
     setOpts((o) => {
@@ -640,10 +663,10 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
               ref={canvasRef}
               width={fmt.w}
               height={fmt.h}
-              className={assets.background ? "draggable" : ""}
+              className={loading ? "" : "draggable"}
               style={{ aspectRatio: `${fmt.w} / ${fmt.h}` }}
             />
-            {!loading && assets.background && !hintSeen && <div className="gesture-hint">{t.gestureHint}</div>}
+            {!loading && !hintSeen && <div className="gesture-hint">{t.gestureHint}</div>}
             {loading && (
               <div className="stage-overlay">
                 <span className="spinner" aria-hidden />
@@ -749,8 +772,11 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
                 </Field>
                 <Field label={t.position}>
                   <Segmented
-                    value={opts.position}
-                    onChange={(v) => set("position", v)}
+                    value={snappedPosition}
+                    onChange={(v) => {
+                      const p = { start: 0, center: 50, end: 100 }[v as "start" | "center" | "end"];
+                      setOpts((o) => ({ ...o, ...(horizontal ? { cardX: p, cardY: 50 } : { cardX: 50, cardY: p }) }));
+                    }}
                     options={[
                       { value: "start", label: horizontal ? t.posStart.h : t.posStart.v },
                       { value: "center", label: t.posCenter },

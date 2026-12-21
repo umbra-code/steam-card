@@ -20,11 +20,11 @@ export const FORMATS: Record<FormatKey, { w: number; h: number; ratio: string }>
  * Layout applied when the user picks a format, so the card and the background
  * don't land on top of each other (e.g. in a story: background up, card down).
  */
-export const FORMAT_PRESETS: Record<FormatKey, Pick<CardOptions, "position" | "bgY">> = {
-  landscape: { position: "center", bgY: 50 },
-  story: { position: "end", bgY: 18 },
-  square: { position: "center", bgY: 50 },
-  portrait: { position: "end", bgY: 0 },
+export const FORMAT_PRESETS: Record<FormatKey, Pick<CardOptions, "cardX" | "cardY" | "bgY">> = {
+  landscape: { cardX: 50, cardY: 50, bgY: 50 },
+  story: { cardX: 50, cardY: 100, bgY: 18 },
+  square: { cardX: 50, cardY: 50, bgY: 50 },
+  portrait: { cardX: 50, cardY: 100, bgY: 0 },
 };
 
 /** Instagram Stories UI covers roughly these bands (px at 1080×1920). */
@@ -32,7 +32,9 @@ export const STORY_SAFE = { top: 250, bottom: 340 };
 
 export interface CardOptions {
   format: FormatKey;
-  position: "start" | "center" | "end";
+  /** card position (0–100) across the area it may occupy; 50/50 = centered */
+  cardX: number;
+  cardY: number;
   cardScale: number;
   base: string;
   accent: string;
@@ -70,7 +72,8 @@ export const DEFAULT_ACCENT = DEFAULT_THEME.accent;
 
 export const DEFAULT_OPTIONS: CardOptions = {
   format: "landscape",
-  position: "center",
+  cardX: 50,
+  cardY: 50,
   cardScale: 1,
   base: DEFAULT_BASE,
   accent: DEFAULT_ACCENT,
@@ -1187,6 +1190,49 @@ function drawBackground(ctx: CanvasRenderingContext2D, img: Drawable, o: CardOpt
 /* Scene                                                               */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Where the card sits on the canvas. cardX/cardY (0–100) slide it across the area
+ * it may occupy: inside small margins, and in a story, between the bands that
+ * Instagram's own UI covers.
+ */
+export function cardPlacement(m: CardModel, o: CardOptions, L = layoutCard(m, o)) {
+  const { w: W, h: H } = FORMATS[o.format];
+  const horizontal = W > H;
+  const fit = horizontal
+    ? Math.min((0.54 * W) / CW, (0.82 * H) / L.height)
+    : Math.min((0.9 * W) / CW, (0.8 * H) / L.height);
+  const maxFit = Math.min((0.96 * W) / CW, (0.96 * H) / L.height);
+  const s = Math.min(fit * o.cardScale, maxFit);
+  const w = CW * s;
+  const h = L.height * s;
+  const story = o.format === "story";
+  const mx = horizontal ? W * 0.05 : W * 0.03;
+  const top = story ? STORY_SAFE.top + 20 : H * 0.04;
+  const bottom = story ? STORY_SAFE.bottom + 20 : H * 0.04;
+  const along = (lo: number, hi: number, p: number, size: number, total: number) =>
+    hi > lo ? lo + (hi - lo) * (p / 100) : (total - size) / 2;
+  const x = along(mx, W - mx - w, o.cardX, w, W);
+  const y = along(top, H - bottom - h, o.cardY, h, H);
+  return { x, y, w, h, s, rangeX: W - 2 * mx - w, rangeY: H - top - bottom - h };
+}
+
+export function hitCard(m: CardModel, o: CardOptions, px: number, py: number) {
+  const r = cardPlacement(m, o);
+  return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+}
+
+/** New card position after dragging it by (dx, dy) canvas pixels. */
+export function panCard(m: CardModel, o: CardOptions, dx: number, dy: number): Pick<CardOptions, "cardX" | "cardY"> {
+  const r = cardPlacement(m, o);
+  const move = (v: number, d: number, range: number) => (range > 1 ? clamp(v + (d / range) * 100, 0, 100) : v);
+  return { cardX: move(o.cardX, dx, r.rangeX), cardY: move(o.cardY, dy, r.rangeY) };
+}
+
+/** Pinch on the card: resize it. */
+export function zoomCard(o: CardOptions, factor: number): Pick<CardOptions, "cardScale"> {
+  return { cardScale: clamp(o.cardScale * factor, 0.6, 1.2) };
+}
+
 export interface RenderExtras {
   safeZone?: boolean;
 }
@@ -1248,28 +1294,8 @@ export function renderScene(
     drawParticles(ctx, W, H, o, color, t);
   }
 
-  // Card placement
   const L = layoutCard(m, o);
-  const horizontal = W > H;
-  const fit = horizontal
-    ? Math.min((0.54 * W) / CW, (0.82 * H) / L.height)
-    : Math.min((0.9 * W) / CW, (0.8 * H) / L.height);
-  const maxFit = Math.min((0.96 * W) / CW, (0.96 * H) / L.height);
-  const s = Math.min(fit * o.cardScale, maxFit);
-  const cw = CW * s;
-  const ch = L.height * s;
-  let x = (W - cw) / 2;
-  let y = (H - ch) / 2;
-  if (horizontal) {
-    const mx = Math.max(W * 0.06, (W - cw) * 0.12);
-    if (o.position === "start") x = mx;
-    if (o.position === "end") x = W - mx - cw;
-  } else {
-    const top = o.format === "story" ? STORY_SAFE.top + 20 : H * 0.05;
-    const bottom = o.format === "story" ? STORY_SAFE.bottom + 20 : H * 0.05;
-    if (o.position === "start") y = Math.min(top, (H - ch) / 2);
-    if (o.position === "end") y = Math.max(H - bottom - ch, (H - ch) / 2);
-  }
+  const { x, y, s } = cardPlacement(m, o, L);
 
   ctx.save();
   ctx.translate(x, y);
