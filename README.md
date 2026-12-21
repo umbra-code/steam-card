@@ -26,6 +26,7 @@ The card shows your avatar and frame, level, featured badge, bio emoticons, stat
 - **12 color themes** plus custom base and accent colors as hex values. Text contrast is adjusted automatically.
 - **Content controls.** Pick the showcased game or build a custom showcase with your own artwork and logo. Choose up to 4 stats, override the name, handle, bio and location, and toggle every section.
 - **Effects.** Looping particles with color and density options, at 30 or 60 FPS, in a 10 or 20 s video.
+- **Shareable links.** *Copy link* puts the whole design in the URL. Pasted in Discord, WhatsApp, X or Slack, the link previews that exact card; opening it loads the editor with the design, ready to tweak.
 - **Mobile-first editor.** On phones the preview sticks to the top while you adjust, and **Share** opens the native share sheet, so you can post straight to Instagram.
 - **Stories safe zones.** Optional guides show where Instagram's UI covers the story. The card can't be dragged into those bands.
 - **Three languages.** Interface and card text in Spanish, English and Portuguese.
@@ -51,15 +52,16 @@ To open the dev server from a phone on the same network, use your computer's loc
 
 ### Deploy
 
-It deploys to [Vercel](https://vercel.com) with no extra configuration. It runs anywhere Next.js does, since it only needs a Node server for its two API routes.
+It deploys to [Vercel](https://vercel.com) with no extra configuration. It runs anywhere Next.js does, since it only needs a Node server for its API routes.
 
 | Environment variable          | Default         | Description                                                  |
 | ----------------------------- | --------------- | ------------------------------------------------------------ |
 | `NEXT_PUBLIC_DEFAULT_PROFILE` | `LethalisUmbra` | Profile shown on first visit and by the "View example" button. |
+| `SITE_URL`                    | Vercel's production URL | Public origin used in link-preview tags. Only needed outside Vercel. |
 
 ### Shareable links
 
-`/?p=<profile>&format=story` opens a profile in a given format. `<profile>` can be a profile URL, a SteamID64, a friend code or a custom URL name.
+`/?p=<profile>&format=story&c=<config>` opens a profile in a given format and design. `<profile>` can be a profile URL, a SteamID64, a friend code or a custom URL name. `c` holds only the options that differ from the defaults, as base64url JSON; *Copy link* builds it for you. Images you upload stay on your device and aren't part of the link.
 
 ## How it works
 
@@ -67,10 +69,14 @@ It deploys to [Vercel](https://vercel.com) with no extra configuration. It runs 
 src/
 ├── app/
 │   ├── api/profile/route.ts   GET /api/profile?profile=…   → profile JSON
-│   └── api/asset/route.ts     GET /api/asset?src=…         → image proxy
+│   ├── api/asset/route.ts     GET /api/asset?src=…         → image proxy
+│   └── api/og/route.ts        GET /api/og?p=…&c=…          → link-preview image
+├── assets/fonts/              Inter, for server-side rendering
 ├── lib/
 │   ├── steam.ts               profile scraper (HTML + ?xml=1)
 │   ├── render.ts              canvas renderer: card, background, particles
+│   ├── share.ts               shareable-link encoding and validation
+│   ├── og.ts                  the renderer on the server (@napi-rs/canvas)
 │   ├── themes.ts              color presets
 │   └── i18n.ts                UI and card strings (es/en/pt)
 └── components/
@@ -82,6 +88,7 @@ src/
 - **`/api/asset`** proxies images from Steam's CDNs only. Some of them don't send CORS headers, and without the proxy the canvas would be "tainted" and couldn't be exported.
 - **Rendering.** Everything is drawn on a `<canvas>`, so the preview, the PNG and the video are identical at any resolution. Particles are a function of time over the clip length, which makes the video loop seamlessly.
 - **Video.** The canvas is recorded with `MediaRecorder` in real time: MP4/H.264 in Chrome and Edge, WebM elsewhere.
+- **Link previews.** The page's Open Graph tags point to `/api/og` with the same parameters as the link. It runs the same renderer on the server with `@napi-rs/canvas` and returns a 1200 × 630 JPEG. It's always landscape, because chat apps crop tall images. The CDN caches each image for a day.
 
 ## Limitations
 
@@ -93,7 +100,7 @@ src/
 
 Inspired by [Cardframe](https://cardframe-vert.vercel.app/). Playercard is an independent implementation written from scratch, which adds more formats, background modes and on-canvas editing.
 
-Built with [Next.js](https://nextjs.org), [cheerio](https://cheerio.js.org) and [node-qrcode](https://github.com/soldair/node-qrcode). The UI uses the [Inter](https://rsms.me/inter/) typeface, licensed under the SIL Open Font License 1.1.
+Built with [Next.js](https://nextjs.org), [cheerio](https://cheerio.js.org), [node-qrcode](https://github.com/soldair/node-qrcode) and [@napi-rs/canvas](https://github.com/Brooooooklyn/canvas). The UI uses the [Inter](https://rsms.me/inter/) typeface, licensed under the SIL Open Font License 1.1. A copy of Inter is bundled in [`src/assets/fonts`](src/assets/fonts) with [its license](src/assets/fonts/OFL.txt).
 
 ## License
 
