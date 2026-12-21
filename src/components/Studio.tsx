@@ -21,8 +21,10 @@ import {
 } from "@/lib/render";
 import { findTheme, normalizeHex, THEMES } from "@/lib/themes";
 import { ALL_STATS, type StatKey, type SteamProfile } from "@/lib/types";
+import { useBackgroundGestures } from "./useBackgroundGestures";
 
 const STORAGE_KEY = "playercard:v1";
+const HINT_KEY = "playercard:gesture-hint";
 type Tab = "format" | "style" | "content" | "effects";
 type ExportKind = "png" | "video";
 
@@ -309,6 +311,7 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
   const [uploads, setUploads] = useState<Uploads>({ bg: null, art: null, logo: null });
   const [assets, setAssets] = useState<CardAssets>(EMPTY_ASSETS);
   const [safeZone, setSafeZone] = useState(false);
+  const [hintSeen, setHintSeen] = useState(() => localStorage.getItem(HINT_KEY) === "1");
   const [exportKind, setExportKind] = useState<ExportKind>("png");
   const [recording, setRecording] = useState<{ progress: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -413,6 +416,26 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
   useEffect(() => {
     stateRef.current = { model, opts, assets, safeZone };
   }, [model, opts, assets, safeZone]);
+
+  /* ---------- gestures on the preview ---------- */
+  useBackgroundGestures(
+    canvasRef,
+    () => (recorderRef.current ? null : stateRef.current.assets.background),
+    setOpts,
+    () =>
+      setOpts((o) => ({
+        ...o,
+        bgX: 50,
+        bgY: FORMAT_PRESETS[o.format].bgY,
+        bgZoom: 1,
+        tileSize: DEFAULT_OPTIONS.tileSize,
+      })),
+    () => {
+      if (hintSeen) return;
+      setHintSeen(true);
+      localStorage.setItem(HINT_KEY, "1");
+    },
+  );
 
   /* ---------- preview loop ---------- */
   useEffect(() => {
@@ -603,7 +626,7 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
         {profile.isPrivate && <div className="alert warn">{t.privateWarning}</div>}
       </section>
 
-      <main className="studio" id="studio">
+      <main className="studio" id="studio" style={{ ["--ar" as string]: fmt.h / fmt.w }}>
         <section className="preview-col">
           <div className="preview-head">
             <h2>{t.preview}</h2>
@@ -613,7 +636,14 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
             </span>
           </div>
           <div className={`stage ${horizontal ? "wide" : "tall"} ${loading ? "loading" : ""}`}>
-            <canvas ref={canvasRef} width={fmt.w} height={fmt.h} style={{ aspectRatio: `${fmt.w} / ${fmt.h}` }} />
+            <canvas
+              ref={canvasRef}
+              width={fmt.w}
+              height={fmt.h}
+              className={assets.background ? "draggable" : ""}
+              style={{ aspectRatio: `${fmt.w} / ${fmt.h}` }}
+            />
+            {!loading && assets.background && !hintSeen && <div className="gesture-hint">{t.gestureHint}</div>}
             {loading && (
               <div className="stage-overlay">
                 <span className="spinner" aria-hidden />
@@ -628,8 +658,24 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
                 value={exportKind}
                 onChange={setExportKind}
                 options={[
-                  { value: "png", label: t.png },
-                  { value: "video", label: `${t.video} · ${opts.duration}s` },
+                  {
+                    value: "png",
+                    label: (
+                      <>
+                        <span className="hide-sm">{t.png}</span>
+                        <span className="show-sm">PNG</span>
+                      </>
+                    ),
+                  },
+                  {
+                    value: "video",
+                    label: (
+                      <>
+                        {t.video}
+                        <span className="hide-sm"> · {opts.duration}s</span>
+                      </>
+                    ),
+                  },
                 ]}
               />
               <div className="export-actions">
@@ -653,7 +699,8 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
                       </button>
                     )}
                     <button type="button" className="btn primary" disabled={busy} onClick={() => runExport("download")}>
-                      {t.download} {exportKind === "png" ? "PNG" : "MP4"}
+                      {t.download}
+                      <span className="hide-sm"> {exportKind === "png" ? "PNG" : "MP4"}</span>
                     </button>
                   </>
                 )}
@@ -796,16 +843,16 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
                 {opts.bgMode === "tile" && (
                   <>
                     <Field label={t.tileSize}>
-                      <Slider value={opts.tileSize} min={10} max={100} onChange={(v) => set("tileSize", v)} format={(v) => `${v}%`} />
+                      <Slider value={opts.tileSize} min={10} max={100} onChange={(v) => set("tileSize", v)} format={(v) => `${Math.round(v)}%`} />
                     </Field>
                     <Toggle label={t.tileMirror} checked={opts.tileMirror} onChange={(v) => set("tileMirror", v)} />
                   </>
                 )}
                 <Field label={t.bgPosition}>
-                  <Slider value={opts.bgX} min={0} max={100} onChange={(v) => set("bgX", v)} format={(v) => `${v}%`} />
+                  <Slider value={opts.bgX} min={0} max={100} onChange={(v) => set("bgX", v)} format={(v) => `${Math.round(v)}%`} />
                 </Field>
                 <Field label={t.bgPositionY}>
-                  <Slider value={opts.bgY} min={0} max={100} onChange={(v) => set("bgY", v)} format={(v) => `${v}%`} />
+                  <Slider value={opts.bgY} min={0} max={100} onChange={(v) => set("bgY", v)} format={(v) => `${Math.round(v)}%`} />
                 </Field>
                 {opts.bgMode !== "tile" && (
                   <Field label={t.bgZoom}>

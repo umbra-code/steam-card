@@ -363,7 +363,7 @@ a {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  overflow: hidden;
+  overflow: clip; /* clip, not hidden: hidden would break the sticky tabs */
 }
 .tabs {
   display: grid;
@@ -794,12 +794,110 @@ a {
   text-align: center;
 }
 
+.show-sm {
+  display: none;
+}
+@media (max-width: 640px) {
+  .show-sm {
+    display: inline;
+  }
+}
+
+/* Gestures on the preview */
+.stage canvas.draggable {
+  cursor: grab;
+  touch-action: none; /* the preview handles drag/pinch itself */
+}
+.stage canvas.draggable:active {
+  cursor: grabbing;
+}
+.gesture-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  width: max-content;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(10, 8, 16, 0.78);
+  border: 1px solid var(--line-2);
+  backdrop-filter: blur(6px);
+  font-size: 12px;
+  text-align: center;
+  color: var(--text);
+  pointer-events: none;
+  animation: hint-in 0.4s ease both 0.6s;
+}
+@keyframes hint-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+}
+
+/*
+ * Tablet / phone: editor layout. The preview sticks to the top, the tabs stick
+ * right under it and only the controls scroll; export sticks to the bottom.
+ */
 @media (max-width: 1060px) {
+  .page {
+    --page-pad: 24px;
+  }
   .studio {
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    /* preview height: fits the format's width, but never more than ~half the screen */
+    --stage-h: min(48svh, calc((100vw - 2 * var(--page-pad)) * var(--ar) + 20px));
   }
   .preview-col {
-    position: static;
+    display: contents;
+  }
+  .preview-head {
+    display: none;
+  }
+  .stage,
+  .stage.wide {
+    order: 1;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    height: var(--stage-h);
+    padding: 10px;
+    margin: 0 calc(-1 * var(--page-pad));
+    border-width: 0 0 1px;
+    border-radius: 0;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+  }
+  .stage canvas,
+  .stage.wide canvas {
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 100%;
+  }
+  .panel {
+    order: 2;
+    margin-top: 14px;
+  }
+  .tabs {
+    position: sticky;
+    top: var(--stage-h);
+    z-index: 15;
+    background: var(--panel);
+  }
+  .export {
+    order: 3;
+    position: sticky;
+    bottom: 0;
+    z-index: 15;
+    margin: 14px calc(-1 * var(--page-pad)) 0;
+    border-radius: 0;
+    border-width: 1px 0 0;
+    padding: 12px var(--page-pad) calc(12px + env(safe-area-inset-bottom));
+    box-shadow: 0 -10px 24px rgba(0, 0, 0, 0.45);
   }
   .how ol {
     grid-template-columns: 1fr 1fr;
@@ -809,6 +907,7 @@ a {
 @media (max-width: 640px) {
   .page {
     padding: 0 14px 36px;
+    --page-pad: 14px;
   }
   .topbar nav .link {
     display: none;
@@ -816,30 +915,48 @@ a {
   .load {
     flex-direction: column;
   }
-  .stage {
-    height: auto;
-    max-height: 70vh;
-    padding: 10px;
+  .hero {
+    padding: 14px 0 20px;
   }
-  .stage.tall canvas {
-    height: auto;
-    width: auto;
-    max-height: calc(70vh - 20px);
+  .hero h1 {
+    font-size: 26px;
+  }
+  .gesture-hint {
+    font-size: 11px;
+    bottom: 8px;
+    padding: 5px 10px;
+  }
+  .export .hint {
+    display: none;
+  }
+  .hide-sm {
+    display: none;
   }
   .how ol {
     grid-template-columns: 1fr;
   }
+  /* one compact row: [PNG | Video] [Share] [Download] */
   .export-row {
-    flex-direction: column;
-    align-items: stretch;
+    flex-wrap: nowrap;
+    gap: 8px;
   }
   .export-actions {
-    justify-content: stretch;
+    flex: 1;
+    gap: 6px;
   }
   .export-actions .btn {
     flex: 1;
+    padding: 10px 8px;
   }
   .export .segmented {
     min-width: 0;
+    flex: none;
+  }
+  .export .segmented button {
+    padding: 7px 10px;
+  }
+  .progress {
+    flex: 1;
+    width: auto;
   }
 }

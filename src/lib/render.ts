@@ -1106,6 +1106,37 @@ function featheredImage(img: Drawable, dw: number, dh: number, fadeX: boolean, f
   });
 }
 
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/**
+ * New framing after dragging the background by (dx, dy) canvas pixels,
+ * so the image follows the finger/mouse 1:1 in every fit mode.
+ */
+export function panBackground(o: CardOptions, img: Drawable, dx: number, dy: number): Pick<CardOptions, "bgX" | "bgY"> {
+  const { w: W, h: H } = FORMATS[o.format];
+  const d = dims(img);
+  if (!d.w || !d.h) return { bgX: o.bgX, bgY: o.bgY };
+  if (o.bgMode === "tile") {
+    // the pattern repeats every 2 tiles (mirrored), so framing wraps around
+    const th = Math.max(24, H * (o.tileSize / 100));
+    const tw = (th * d.w) / d.h;
+    const wrap = (v: number) => ((v % 100) + 100) % 100;
+    return { bgX: wrap(o.bgX - (dx / (2 * tw)) * 100), bgY: wrap(o.bgY - (dy / (2 * th)) * 100) };
+  }
+  const s = (o.bgMode === "cover" ? Math.max(W / d.w, H / d.h) : Math.min(W / d.w, H / d.h)) * o.bgZoom;
+  // image position is (W - dw) * fx, so a drag of dx changes fx by dx / (W - dw)
+  const move = (value: number, delta: number, free: number) =>
+    Math.abs(free) < 1 ? value : clamp(value + (delta / free) * 100, 0, 100);
+  return { bgX: move(o.bgX, dx, W - d.w * s), bgY: move(o.bgY, dy, H - d.h * s) };
+}
+
+/** Pinch/ctrl-wheel zoom: scales the background (or the tiles in mosaic mode). */
+export function zoomBackground(o: CardOptions, factor: number): Pick<CardOptions, "bgZoom" | "tileSize"> {
+  return o.bgMode === "tile"
+    ? { bgZoom: o.bgZoom, tileSize: clamp(o.tileSize * factor, 10, 100) }
+    : { bgZoom: clamp(o.bgZoom * factor, 1, 2.5), tileSize: o.tileSize };
+}
+
 function drawBackground(ctx: CanvasRenderingContext2D, img: Drawable, o: CardOptions, W: number, H: number) {
   const d = dims(img);
   const fx = o.bgX / 100;
