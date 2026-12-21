@@ -1,25 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { loadFirst, loadImage, loadVideo } from "@/lib/assets";
 import { DEFAULT_PROFILE } from "@/lib/config";
 import { FALLBACK_PROFILE } from "@/lib/demo";
 import { CARD, LANGS, UI, type Lang } from "@/lib/i18n";
 import {
   buildModel,
-  DEFAULT_ACCENT,
-  DEFAULT_BASE,
   DEFAULT_OPTIONS,
   EMPTY_ASSETS,
   FORMAT_PRESETS,
   FORMATS,
   renderScene,
+  STEAM_LOGO_URL,
   type CardAssets,
   type CardOptions,
   type Drawable,
   type FormatKey,
 } from "@/lib/render";
+import { findTheme, normalizeHex, THEMES } from "@/lib/themes";
 import { ALL_STATS, type StatKey, type SteamProfile } from "@/lib/types";
 
 const STORAGE_KEY = "playercard:v1";
@@ -102,6 +102,53 @@ function Slider({
     <div className="slider">
       <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
       <span className="slider-value">{format ? format(value) : value}</span>
+    </div>
+  );
+}
+
+/** Hex text input with a swatch that opens the native color picker. */
+function HexField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  // `draft` is what's typed; while it isn't a valid hex the last valid color stays applied
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? value.toUpperCase();
+  const valid = normalizeHex(shown) !== null;
+  const id = useId();
+  return (
+    // a <div>, not a <label>: a label would send every click to the color input inside it
+    <div className="hex">
+      <label className="hex-label" htmlFor={id}>
+        {label}
+      </label>
+      <span className={`hex-box ${valid ? "" : "invalid"}`}>
+        <span className="hex-swatch" style={{ background: value }}>
+          <input
+            type="color"
+            value={value}
+            onChange={(e) => {
+              setDraft(null);
+              onChange(e.target.value);
+            }}
+            aria-label={label}
+          />
+        </span>
+        <input
+          id={id}
+          type="text"
+          value={shown}
+          maxLength={7}
+          spellCheck={false}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            const hex = normalizeHex(e.target.value);
+            if (hex && e.target.value.replace("#", "").length === 6) onChange(hex);
+          }}
+          onBlur={() => {
+            const hex = normalizeHex(shown);
+            if (hex) onChange(hex);
+            setDraft(null);
+          }}
+        />
+      </span>
     </div>
   );
 }
@@ -330,7 +377,7 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
     (async () => {
       const bgSrc = uploads.bg ?? (profile.backgroundVideo ? { url: profile.backgroundVideo, video: true } : profile.background ? { url: profile.background, video: false } : null);
       const emoteSrcs = profile.bio.filter((s) => s.type === "emote" && s.src).map((s) => s.src!);
-      const [avatar, frame, flag, badge, background, art, logo, emoteImgs] = await Promise.all([
+      const [avatar, frame, flag, badge, background, art, logo, emoteImgs, steamLogo] = await Promise.all([
         loadImage(profile.avatar),
         loadImage(profile.frame),
         loadImage(profile.flag),
@@ -343,11 +390,12 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
         loadFirst([showcaseArt, ...(showcaseFallbacks ? showcaseFallbacks.split("|") : [])]),
         loadImage(showcaseLogo),
         Promise.all(emoteSrcs.map((s) => loadImage(s).then((img) => [s, img] as const))),
+        loadImage(STEAM_LOGO_URL),
       ]);
       if (!alive) return;
       const emotes = new Map<string, HTMLImageElement>();
       for (const [s, img] of emoteImgs) if (img) emotes.set(s, img);
-      setAssets({ avatar, frame, flag, badge, background, showcaseArt: art, showcaseLogo: logo, emotes });
+      setAssets({ avatar, frame, flag, badge, background, showcaseArt: art, showcaseLogo: logo, steamLogo, emotes });
     })();
     return () => {
       alive = false;
@@ -487,6 +535,7 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
   };
 
   /* ---------- derived UI ---------- */
+  const activeTheme = findTheme(opts.base, opts.accent);
   const fmt = FORMATS[opts.format];
   const horizontal = fmt.w > fmt.h;
   const availableStats = ALL_STATS.filter((k) => typeof profile.stats[k] === "number");
@@ -674,44 +723,38 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
 
             {tab === "style" && (
               <>
-                <Field label={t.colors} hint={t.contrastNote}>
-                  <div className="colors">
-                    <label className="color">
-                      <input type="color" value={opts.base} onChange={(e) => set("base", e.target.value)} />
-                      <span>{t.base}</span>
-                    </label>
-                    <label className="color">
-                      <input type="color" value={opts.accent} onChange={(e) => set("accent", e.target.value)} />
-                      <span>{t.accent}</span>
-                    </label>
-                    <button
-                      type="button"
-                      className="btn ghost small"
-                      onClick={() => setOpts((o) => ({ ...o, base: DEFAULT_BASE, accent: DEFAULT_ACCENT }))}
-                    >
-                      {t.reset}
-                    </button>
+                <div className="field">
+                  <div className="field-head">
+                    <div className="field-label">{t.colors}</div>
+                    <span className="theme-name">{activeTheme?.name ?? t.customTheme}</span>
                   </div>
-                  <div className="swatches">
-                    {[
-                      ["#2b1846", "#b794ff"],
-                      ["#0f1d2e", "#66c0f4"],
-                      ["#1b2410", "#a3e635"],
-                      ["#2a0f14", "#ff6b81"],
-                      ["#111111", "#f5c542"],
-                      ["#f4f1ea", "#7c3aed"],
-                    ].map(([b, a]) => (
-                      <button
-                        key={b + a}
-                        type="button"
-                        className="swatch"
-                        style={{ background: `linear-gradient(135deg, ${b} 55%, ${a} 55%)` }}
-                        onClick={() => setOpts((o) => ({ ...o, base: b, accent: a }))}
-                        aria-label={`${b} / ${a}`}
-                      />
-                    ))}
+                  <div className="themes" role="radiogroup" aria-label={t.colors}>
+                    {THEMES.map((th) => {
+                      const active = activeTheme === th;
+                      return (
+                        <button
+                          key={th.name}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          title={th.name}
+                          aria-label={th.name}
+                          className={`theme ${active ? "active" : ""}`}
+                          style={{
+                            background: `linear-gradient(115deg, ${th.accent} 0 30%, color-mix(in srgb, ${th.base} 70%, white) 30%, ${th.base} 100%)`,
+                            ["--ring" as string]: th.accent,
+                          }}
+                          onClick={() => setOpts((o) => ({ ...o, base: th.base, accent: th.accent }))}
+                        />
+                      );
+                    })}
                   </div>
-                </Field>
+                  <div className="hexes">
+                    <HexField label={t.base} value={opts.base} onChange={(v) => set("base", v)} />
+                    <HexField label={t.accent} value={opts.accent} onChange={(v) => set("accent", v)} />
+                  </div>
+                  <div className="hint">{t.contrastNote}</div>
+                </div>
                 <Field label={t.dim}>
                   <Segmented
                     value={opts.dim}

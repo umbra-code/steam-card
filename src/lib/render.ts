@@ -1,5 +1,6 @@
 import QRCode from "qrcode";
 import { CARD, type Lang } from "./i18n";
+import { DEFAULT_THEME } from "./themes";
 import type { BioSegment, StatKey, SteamProfile } from "./types";
 
 /* ------------------------------------------------------------------ */
@@ -64,8 +65,8 @@ export interface CardOptions {
   cardLang: Lang;
 }
 
-export const DEFAULT_BASE = "#2b1846";
-export const DEFAULT_ACCENT = "#b794ff";
+export const DEFAULT_BASE = DEFAULT_THEME.base;
+export const DEFAULT_ACCENT = DEFAULT_THEME.accent;
 
 export const DEFAULT_OPTIONS: CardOptions = {
   format: "landscape",
@@ -220,8 +221,13 @@ export interface CardAssets {
   badge: Drawable | null;
   showcaseArt: Drawable | null;
   showcaseLogo: Drawable | null;
+  steamLogo: Drawable | null;
   emotes: Map<string, Drawable>;
 }
+
+/** Official logo served by Steam's own CDN. */
+export const STEAM_LOGO_URL =
+  "https://store.fastly.steamstatic.com/public/shared/images/header/logo_steam.svg";
 
 export const EMPTY_ASSETS: CardAssets = {
   avatar: null,
@@ -231,6 +237,7 @@ export const EMPTY_ASSETS: CardAssets = {
   badge: null,
   showcaseArt: null,
   showcaseLogo: null,
+  steamLogo: null,
   emotes: new Map(),
 };
 
@@ -729,7 +736,14 @@ function drawCard(
   /* Header */
   const hy = L.headerY + 22;
   let lineStart = PAD;
-  if (o.showLogo) {
+  if (o.showLogo && ready(assets.steamLogo)) {
+    // official logo (icon + wordmark), tinted to the card's text color
+    const lh = 44;
+    const d = dims(assets.steamLogo);
+    const lw = (lh * d.w) / d.h;
+    ctx.drawImage(tinted(assets.steamLogo, text, lw, lh), PAD, hy - lh / 2, lw, lh);
+    lineStart = PAD + lw + 26;
+  } else if (o.showLogo) {
     steamLogo(ctx, PAD + 21, hy, 21, text, rgba(mix(pal.base, [0, 0, 0], 0.1)));
     setFont(ctx, font, 25, 800);
     ctx.fillStyle = text;
@@ -906,7 +920,8 @@ function drawCard(
     const y = L.showcaseY;
     const w = CW - PAD * 2;
     const h = 140;
-    const fill = mix(pal.base, [0, 0, 0], 0.3);
+    // always dark, since the title over the artwork is white (also on light themes)
+    const fill = pal.dark ? mix(pal.base, [0, 0, 0], 0.3) : mix(pal.base, [18, 14, 26], 0.85);
     ctx.save();
     ctx.beginPath();
     ctx.roundRect(x, y, w, h, 12);
@@ -1019,6 +1034,19 @@ function canvas(w: number, h: number) {
   c.width = Math.max(1, Math.round(w));
   c.height = Math.max(1, Math.round(h));
   return c;
+}
+
+/** Single-color copy of an image (keeps its alpha), rendered at 2× for crisp text. */
+function tinted(img: Drawable, color: string, w: number, h: number) {
+  return cached(img, `tint:${color}:${Math.round(w)}x${Math.round(h)}`, () => {
+    const c = canvas(w * 2, h * 2);
+    const cx = c.getContext("2d")!;
+    cx.drawImage(img, 0, 0, c.width, c.height);
+    cx.globalCompositeOperation = "source-in";
+    cx.fillStyle = color;
+    cx.fillRect(0, 0, c.width, c.height);
+    return c;
+  });
 }
 
 let filterSupport: boolean | null = null;
