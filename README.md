@@ -6,6 +6,8 @@ Turn a public Steam profile into a shareable card in any format: landscape, Inst
 
 **Try it: [steam-playercard.vercel.app](https://steam-playercard.vercel.app/)**
 
+![The same profile card exported in landscape and Instagram story formats](docs/preview.webp)
+
 The card shows your avatar and frame, level, featured badge, bio emoticons, stats, a favorite or recent game showcase, your friend code and a QR code to your profile. It sits on top of your own profile background.
 
 ## Features

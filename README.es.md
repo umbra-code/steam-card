@@ -6,6 +6,8 @@ Convierte un perfil público de Steam en una tarjeta para compartir en cualquier
 
 **Pruébalo: [steam-playercard.vercel.app](https://steam-playercard.vercel.app/)**
 
+![La misma tarjeta exportada en formato horizontal y de historia de Instagram](docs/preview.webp)
+
 La tarjeta muestra tu avatar con su marco, nivel, insignia destacada, emoticones de la bio, estadísticas, un escaparate con tu juego favorito o uno reciente, tu código de amigo y un QR a tu perfil. Todo va sobre el fondo de tu propio perfil.
 
 ## Funciones
