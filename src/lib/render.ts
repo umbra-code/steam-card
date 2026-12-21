@@ -1,0 +1,1085 @@
+import QRCode from "qrcode";
+import { CARD, type Lang } from "./i18n";
+import type { BioSegment, StatKey, SteamProfile } from "./types";
+
+/* ------------------------------------------------------------------ */
+/* Options                                                             */
+/* ------------------------------------------------------------------ */
+
+export type FormatKey = "landscape" | "story" | "square" | "portrait";
+
+export const FORMATS: Record<FormatKey, { w: number; h: number; ratio: string }> = {
+  landscape: { w: 1920, h: 1080, ratio: "16:9" },
+  story: { w: 1080, h: 1920, ratio: "9:16" },
+  square: { w: 1080, h: 1080, ratio: "1:1" },
+  portrait: { w: 1080, h: 1350, ratio: "4:5" },
+};
+
+/** Instagram Stories UI covers roughly these bands (px at 1080×1920). */
+export const STORY_SAFE = { top: 250, bottom: 340 };
+
+export interface CardOptions {
+  format: FormatKey;
+  position: "start" | "center" | "end";
+  cardScale: number;
+  base: string;
+  accent: string;
+  dim: number;
+  bgX: number;
+  bgY: number;
+  bgZoom: number;
+  particles: boolean;
+  particleColor: "original" | "accent" | "custom";
+  particleCustom: string;
+  density: "light" | "medium" | "high";
+  avatarFrame: boolean;
+  qr: boolean;
+  showBio: boolean;
+  showFriendCode: boolean;
+  showBadge: boolean;
+  showLogo: boolean;
+  fps: 30 | 60;
+  duration: 10 | 20;
+  showcase: "auto" | "custom" | "none";
+  showcaseGame: string;
+  custom: { label: string; title: string; subtitle: string; imageX: number };
+  stats: StatKey[];
+  overrides: { name: string; handle: string; bio: string; location: string };
+  cardLang: Lang;
+}
+
+export const DEFAULT_BASE = "#2b1846";
+export const DEFAULT_ACCENT = "#b794ff";
+
+export const DEFAULT_OPTIONS: CardOptions = {
+  format: "landscape",
+  position: "center",
+  cardScale: 1,
+  base: DEFAULT_BASE,
+  accent: DEFAULT_ACCENT,
+  dim: 25,
+  bgX: 50,
+  bgY: 50,
+  bgZoom: 1,
+  particles: true,
+  particleColor: "original",
+  particleCustom: "#ffd166",
+  density: "medium",
+  avatarFrame: true,
+  qr: true,
+  showBio: true,
+  showFriendCode: true,
+  showBadge: true,
+  showLogo: true,
+  fps: 30,
+  duration: 10,
+  showcase: "auto",
+  showcaseGame: "",
+  custom: { label: "", title: "", subtitle: "", imageX: 50 },
+  stats: ["games", "screenshots", "badges", "reviews"],
+  overrides: { name: "", handle: "", bio: "", location: "" },
+  cardLang: "es",
+};
+
+/* ------------------------------------------------------------------ */
+/* Model                                                               */
+/* ------------------------------------------------------------------ */
+
+export interface CardModel {
+  name: string;
+  handle: string | null;
+  bio: BioSegment[];
+  location: string | null;
+  flag: string | null;
+  memberSince: number | null;
+  level: number | null;
+  badge: SteamProfile["badge"];
+  stats: { key: StatKey; value: number }[];
+  showcase: {
+    label: string;
+    kind: "favorite" | "recent";
+    title: string;
+    subtitle: string;
+    art: string | null;
+    artFallbacks: string[];
+    logo: string | null;
+    imageX: number;
+  } | null;
+  friendCode: string;
+  qrText: string;
+}
+
+function parseBioText(text: string, emotes: Map<string, string>): BioSegment[] {
+  const out: BioSegment[] = [];
+  for (const part of text.split(/(:[\w-]+:)/g)) {
+    if (!part) continue;
+    const src = emotes.get(part);
+    if (src) out.push({ type: "emote", value: part, src });
+    else out.push({ type: "text", value: part });
+  }
+  return out;
+}
+
+export function buildModel(
+  p: SteamProfile,
+  o: CardOptions,
+  uploads: { art: string | null; logo: string | null },
+): CardModel {
+  const strings = CARD[o.cardLang];
+  const emoteMap = new Map<string, string>();
+  for (const s of p.bio) if (s.type === "emote" && s.src) emoteMap.set(s.value, s.src);
+
+  const stats = o.stats
+    .filter((k) => typeof p.stats[k] === "number")
+    .slice(0, 4)
+    .map((k) => ({ key: k, value: p.stats[k] as number }));
+
+  let showcase: CardModel["showcase"] = null;
+  if (o.showcase !== "none") {
+    const game = p.games.find((g) => g.appid === o.showcaseGame) ?? p.games[0];
+    const autoSub = game
+      ? [
+          game.hours ? strings.hours(game.hours) : null,
+          game.achievements ? strings.achievements(game.achievements) : null,
+        ]
+          .filter(Boolean)
+          .join("  •  ")
+      : "";
+    const fallbacks = game?.appid && !p.demo
+      ? [
+          `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${game.appid}/header.jpg`,
+          ...(game.capsule ? [game.capsule] : []),
+        ]
+      : [];
+    const isCustom = o.showcase === "custom";
+    const c = o.custom;
+    const title = (isCustom && c.title) || game?.name || "";
+    if (game || (isCustom && (c.title || uploads.art))) {
+      showcase = {
+        kind: game?.kind ?? "favorite",
+        label:
+          (isCustom && c.label.toUpperCase()) ||
+          (game?.kind === "recent" ? strings.recent : strings.favorite),
+        title,
+        subtitle: (isCustom && c.subtitle) || autoSub,
+        art: (isCustom && uploads.art) || game?.hero || null,
+        artFallbacks: isCustom && uploads.art ? [] : fallbacks,
+        logo: (isCustom && uploads.logo) || game?.logo || null,
+        imageX: isCustom ? c.imageX : 50,
+      };
+    }
+  }
+
+  return {
+    name: o.overrides.name || p.name,
+    handle: o.overrides.handle || p.handle,
+    bio: o.overrides.bio ? parseBioText(o.overrides.bio, emoteMap) : p.bio,
+    location: o.overrides.location || p.location,
+    flag: o.overrides.location ? null : p.flag,
+    memberSince: p.memberSince,
+    level: p.level,
+    badge: p.badge,
+    stats,
+    showcase,
+    friendCode: p.friendCode,
+    qrText: p.url,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Assets                                                              */
+/* ------------------------------------------------------------------ */
+
+export type Drawable = HTMLImageElement | HTMLVideoElement;
+
+export interface CardAssets {
+  avatar: Drawable | null;
+  frame: Drawable | null;
+  background: Drawable | null;
+  flag: Drawable | null;
+  badge: Drawable | null;
+  showcaseArt: Drawable | null;
+  showcaseLogo: Drawable | null;
+  emotes: Map<string, Drawable>;
+}
+
+export const EMPTY_ASSETS: CardAssets = {
+  avatar: null,
+  frame: null,
+  background: null,
+  flag: null,
+  badge: null,
+  showcaseArt: null,
+  showcaseLogo: null,
+  emotes: new Map(),
+};
+
+function dims(img: Drawable): { w: number; h: number } {
+  if (img instanceof HTMLVideoElement) return { w: img.videoWidth, h: img.videoHeight };
+  return { w: img.naturalWidth, h: img.naturalHeight };
+}
+
+function ready(img: Drawable | null | undefined): img is Drawable {
+  if (!img) return false;
+  const d = dims(img);
+  if (img instanceof HTMLVideoElement && img.readyState < 2) return false;
+  return d.w > 0 && d.h > 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Color helpers                                                       */
+/* ------------------------------------------------------------------ */
+
+type RGB = [number, number, number];
+
+function hexToRgb(hex: string): RGB {
+  let h = hex.replace("#", "");
+  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+  const n = parseInt(h.slice(0, 6), 16) || 0;
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+const rgba = ([r, g, b]: RGB, a = 1) => `rgba(${r | 0},${g | 0},${b | 0},${a})`;
+const mix = (a: RGB, b: RGB, t: number): RGB => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+  a[2] + (b[2] - a[2]) * t,
+];
+function luminance([r, g, b]: RGB) {
+  const f = (c: number) => {
+    c /= 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+function contrast(a: RGB, b: RGB) {
+  const la = luminance(a);
+  const lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+interface Palette {
+  base: RGB;
+  text: RGB;
+  accent: RGB;
+  dark: boolean;
+}
+
+export function palette(baseHex: string, accentHex: string): Palette {
+  const base = hexToRgb(baseHex);
+  const dark = luminance(base) < 0.35;
+  const text: RGB = dark ? [255, 255, 255] : [20, 16, 28];
+  let accent = hexToRgb(accentHex);
+  const target: RGB = dark ? [255, 255, 255] : [0, 0, 0];
+  for (let i = 0; i < 10 && contrast(accent, base) < 3.4; i++) accent = mix(accent, target, 0.15);
+  return { base, text, accent, dark };
+}
+
+const LEVEL_COLORS = [
+  "#9b9b9b", "#c02942", "#d95b43", "#fecc23", "#467a3c",
+  "#4e8ddb", "#7652c9", "#c252c9", "#542437", "#997c52",
+];
+
+/* ------------------------------------------------------------------ */
+/* Drawing helpers                                                     */
+/* ------------------------------------------------------------------ */
+
+const ICONS: Record<string, string[]> = {
+  calendar: [
+    "M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+    "M16 2v4", "M8 2v4", "M3 10h18", "M8 14h.01", "M12 14h.01", "M16 14h.01", "M8 18h.01", "M12 18h.01",
+  ],
+  pin: ["M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z", "M9 10a3 3 0 1 0 6 0a3 3 0 1 0-6 0"],
+  games: [
+    "M6 11h4", "M8 9v4", "M15 12h.01", "M18 10h.01",
+    "M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z",
+  ],
+  screenshots: [
+    "M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z",
+    "M9 13a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+  ],
+  badges: ["M6 8a6 6 0 1 0 12 0a6 6 0 1 0-12 0", "M15.477 12.89 17 22l-5-3-5 3 1.523-9.11", "M12 5.5l.9 1.8 2 .3-1.45 1.4.35 2-1.8-.95-1.8.95.35-2L9.1 7.6l2-.3z"],
+  reviews: [
+    "M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7",
+    "M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z",
+  ],
+  friends: [
+    "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M5 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0",
+    "M22 21v-2a4 4 0 0 0-3-3.87", "M16 3.13a4 4 0 0 1 0 7.75",
+  ],
+  groups: [
+    "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M5 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0",
+    "M22 21v-2a4 4 0 0 0-3-3.87", "M16 3.13a4 4 0 0 1 0 7.75",
+  ],
+  videos: ["M4 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z", "m22 8-6 4 6 4V8z"],
+  workshop: [
+    "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z",
+  ],
+  artwork: [
+    "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+    "M7 9a2 2 0 1 0 4 0a2 2 0 1 0-4 0", "m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21",
+  ],
+  guides: ["M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"],
+  userPlus: [
+    "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M5 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0",
+    "M19 8v6", "M22 11h-6",
+  ],
+};
+const STAR = "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z";
+const pathCache = new Map<string, Path2D>();
+function path(d: string) {
+  let p = pathCache.get(d);
+  if (!p) {
+    p = new Path2D(d);
+    pathCache.set(d, p);
+  }
+  return p;
+}
+
+function icon(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, size: number, color: string) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size / 24, size / 24);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const d of ICONS[name] ?? ICONS.games) ctx.stroke(path(d));
+  ctx.restore();
+}
+
+function starIcon(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, color: string) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size / 24, size / 24);
+  ctx.fillStyle = color;
+  ctx.fill(path(STAR));
+  ctx.restore();
+}
+
+function setFont(ctx: CanvasRenderingContext2D, family: string, size: number, weight = 400) {
+  ctx.font = `${weight} ${size}px ${family}`;
+}
+
+function spaced(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, spacing: number, draw = true) {
+  let cx = x;
+  for (const ch of text) {
+    if (draw) ctx.fillText(ch, cx, y);
+    cx += ctx.measureText(ch).width + spacing;
+  }
+  return cx - x - spacing;
+}
+
+function ellipsize(ctx: CanvasRenderingContext2D, text: string, maxW: number) {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (ctx.measureText(text.slice(0, mid) + "…").width <= maxW) lo = mid;
+    else hi = mid - 1;
+  }
+  return text.slice(0, lo).trimEnd() + "…";
+}
+
+function fitSize(ctx: CanvasRenderingContext2D, family: string, text: string, weight: number, max: number, min: number, maxW: number) {
+  let size = max;
+  while (size > min) {
+    setFont(ctx, family, size, weight);
+    if (ctx.measureText(text).width <= maxW) break;
+    size -= 1;
+  }
+  setFont(ctx, family, size, weight);
+  return size;
+}
+
+function drawCover(
+  ctx: CanvasRenderingContext2D,
+  img: Drawable,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  fx = 0.5,
+  fy = 0.5,
+  zoom = 1,
+) {
+  const d = dims(img);
+  const s = Math.max(w / d.w, h / d.h) * zoom;
+  const dw = d.w * s;
+  const dh = d.h * s;
+  ctx.drawImage(img, x + (w - dw) * fx, y + (h - dh) * fy, dw, dh);
+}
+
+function drawContain(ctx: CanvasRenderingContext2D, img: Drawable, cx: number, cy: number, maxW: number, maxH: number) {
+  const d = dims(img);
+  const s = Math.min(maxW / d.w, maxH / d.h);
+  ctx.drawImage(img, cx - (d.w * s) / 2, cy - (d.h * s) / 2, d.w * s, d.h * s);
+}
+
+const qrCache = new Map<string, { size: number; data: Uint8Array }>();
+function qrModules(text: string) {
+  let q = qrCache.get(text);
+  if (!q) {
+    const m = QRCode.create(text, { errorCorrectionLevel: "M" }).modules;
+    q = { size: m.size, data: m.data as unknown as Uint8Array };
+    qrCache.set(text, q);
+  }
+  return q;
+}
+
+/* ------------------------------------------------------------------ */
+/* Particles                                                           */
+/* ------------------------------------------------------------------ */
+
+function mulberry32(seed: number) {
+  return () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+interface Particle {
+  x: number; y: number; r: number; loops: number; tw: number; phase: number; sway: number; sparkle: boolean;
+}
+const particleCache = new Map<string, Particle[]>();
+function particlesFor(w: number, h: number, density: CardOptions["density"]) {
+  const key = `${w}x${h}:${density}`;
+  let list = particleCache.get(key);
+  if (!list) {
+    const base = { light: 45, medium: 90, high: 160 }[density];
+    const n = Math.round(base * Math.sqrt((w * h) / (1920 * 1080)));
+    const rnd = mulberry32(1337);
+    list = Array.from({ length: n }, () => ({
+      x: rnd(),
+      y: rnd(),
+      r: 0.8 + rnd() ** 2 * 2.4,
+      loops: rnd() < 0.7 ? 0 : 1,
+      tw: 1 + Math.floor(rnd() * 3),
+      phase: rnd(),
+      sway: rnd() * 0.012,
+      sparkle: rnd() < 0.18,
+    }));
+    particleCache.set(key, list);
+  }
+  return list;
+}
+
+function drawParticles(ctx: CanvasRenderingContext2D, W: number, H: number, o: CardOptions, color: RGB, t: number) {
+  const list = particlesFor(W, H, o.density);
+  const u = Math.min(W, H) / 1080;
+  const p = t / o.duration; // 0..1, loops seamlessly
+  const TAU = Math.PI * 2;
+  for (const pt of list) {
+    const drift = pt.loops > 0 ? pt.loops * p : 0.04 * Math.sin(TAU * (p + pt.phase));
+    let y = (pt.y - drift) % 1;
+    if (y < 0) y += 1;
+    const x = pt.x + pt.sway * Math.sin(TAU * (p * pt.tw + pt.phase));
+    const a = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(TAU * (p * pt.tw * 2 + pt.phase)));
+    const px = x * W;
+    const py = y * H;
+    const r = pt.r * u;
+    if (pt.sparkle) {
+      const s = r * 3.2;
+      ctx.fillStyle = rgba(color, a * 0.9);
+      ctx.beginPath();
+      ctx.moveTo(px, py - s);
+      ctx.quadraticCurveTo(px, py, px + s, py);
+      ctx.quadraticCurveTo(px, py, px, py + s);
+      ctx.quadraticCurveTo(px, py, px - s, py);
+      ctx.quadraticCurveTo(px, py, px, py - s);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = rgba(color, a * 0.18);
+      ctx.beginPath();
+      ctx.arc(px, py, r * 3, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = rgba(color, a * 0.85);
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, TAU);
+      ctx.fill();
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Card                                                                */
+/* ------------------------------------------------------------------ */
+
+const CW = 1000;
+const PAD = 52;
+const AVATAR = 200;
+const GAP = 30;
+
+interface CardLayout {
+  height: number;
+  headerY: number;
+  profileY: number;
+  statsY: number | null;
+  showcaseY: number | null;
+  codeY: number | null;
+}
+
+function layoutCard(m: CardModel, o: CardOptions): CardLayout {
+  let y = PAD;
+  const headerY = y;
+  y += 44 + 34;
+  const profileY = y;
+  y += AVATAR;
+  let statsY: number | null = null;
+  if (m.stats.length) {
+    y += GAP * 2;
+    statsY = y;
+    y += 84;
+  }
+  let showcaseY: number | null = null;
+  if (m.showcase) {
+    y += statsY !== null ? GAP * 2 : GAP + 6;
+    showcaseY = y;
+    y += 140;
+  }
+  let codeY: number | null = null;
+  if ((o.showFriendCode && m.friendCode) || o.qr) {
+    y += 36;
+    codeY = y;
+    y += 120;
+  }
+  return { height: y + PAD - 4, headerY, profileY, statsY, showcaseY, codeY };
+}
+
+function placeholderAvatar(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, pal: Palette, name: string, font: string) {
+  const g = ctx.createLinearGradient(x, y, x + s, y + s);
+  g.addColorStop(0, rgba(pal.accent));
+  g.addColorStop(1, rgba(mix(pal.base, [0, 0, 0], 0.2)));
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y, s, s);
+  ctx.fillStyle = rgba([255, 255, 255], 0.92);
+  setFont(ctx, font, s * 0.45, 700);
+  ctx.textAlign = "center";
+  ctx.fillText((name[0] ?? "?").toUpperCase(), x + s / 2, y + s * 0.66);
+  ctx.textAlign = "left";
+}
+
+function drawBio(
+  ctx: CanvasRenderingContext2D,
+  segs: BioSegment[],
+  assets: CardAssets,
+  x: number,
+  y: number,
+  maxW: number,
+  maxLines: number,
+  font: string,
+  color: string,
+) {
+  const FS = 24;
+  const EM = 34;
+  const LH = 38;
+  setFont(ctx, font, FS, 400);
+  type Tok = { kind: "word" | "space" | "emote" | "br"; text: string; w: number; img?: Drawable };
+  const toks: Tok[] = [];
+  for (const s of segs) {
+    if (s.type === "emote") {
+      toks.push({ kind: "emote", text: s.value, w: EM, img: s.src ? assets.emotes.get(s.src) : undefined });
+    } else {
+      for (const part of s.value.split(/(\n| +)/)) {
+        if (!part) continue;
+        const afterEmote = toks[toks.length - 1]?.kind === "emote";
+        if (part === "\n") toks.push({ kind: "br", text: "", w: 0 });
+        else if (/^ +$/.test(part)) toks.push({ kind: "space", text: " ", w: afterEmote ? 5 : ctx.measureText(" ").width });
+        else toks.push({ kind: "word", text: part, w: ctx.measureText(part).width });
+      }
+    }
+  }
+  const lines: Tok[][] = [[]];
+  let lw = 0;
+  let truncated = false;
+  for (const tk of toks) {
+    let line = lines[lines.length - 1];
+    if (tk.kind === "br" || (tk.kind !== "space" && lw + tk.w > maxW && line.length)) {
+      if (lines.length >= maxLines) {
+        truncated = true;
+        break;
+      }
+      lines.push([]);
+      line = lines[lines.length - 1];
+      lw = 0;
+      if (tk.kind === "br") continue;
+    }
+    if (tk.kind === "space" && !line.length) continue;
+    if (tk.kind === "word" && tk.w > maxW) tk.text = ellipsize(ctx, tk.text, maxW);
+    line.push(tk);
+    lw += tk.w;
+  }
+  for (const line of lines) while (line.length && line[line.length - 1].kind === "space") line.pop();
+  if (truncated) {
+    // make room for the ellipsis on the last line
+    const last = lines[lines.length - 1];
+    const ell = ctx.measureText("…").width;
+    let w = last.reduce((a, tk) => a + tk.w, 0);
+    while (last.length && w + ell > maxW) w -= last.pop()!.w;
+    while (last.length && last[last.length - 1].kind === "space") w -= last.pop()!.w;
+    last.push({ kind: "word", text: "…", w: ell });
+  }
+  ctx.fillStyle = color;
+  lines.forEach((line, i) => {
+    let cx = x;
+    const cy = y + i * LH;
+    line.forEach((tk) => {
+      if (tk.kind === "word") {
+        ctx.fillText(tk.text, cx, cy + 27);
+      } else if (tk.kind === "emote" && ready(tk.img)) {
+        drawContain(ctx, tk.img, cx + EM / 2, cy + LH / 2 - 2, EM, EM);
+      }
+      cx += tk.w;
+    });
+  });
+}
+
+function steamLogo(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, fg: string, bg: string) {
+  ctx.fillStyle = fg;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = bg;
+  ctx.fillStyle = bg;
+  ctx.lineCap = "round";
+  const bx = cx + r * 0.3;
+  const by = cy - r * 0.22;
+  const sx = cx - r * 0.42;
+  const sy = cy + r * 0.35;
+  ctx.lineWidth = r * 0.22;
+  ctx.beginPath();
+  ctx.moveTo(sx, sy);
+  ctx.lineTo(bx, by);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(bx, by, r * 0.34, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = fg;
+  ctx.beginPath();
+  ctx.arc(bx, by, r * 0.17, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = bg;
+  ctx.beginPath();
+  ctx.arc(sx, sy, r * 0.2, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawCard(
+  ctx: CanvasRenderingContext2D,
+  m: CardModel,
+  o: CardOptions,
+  assets: CardAssets,
+  L: CardLayout,
+  pal: Palette,
+  font: string,
+) {
+  const H = L.height;
+  const text = rgba(pal.text);
+  const muted = rgba(pal.text, 0.72);
+  const faint = rgba(pal.text, 0.14);
+  const accent = rgba(pal.accent);
+  const strings = CARD[o.cardLang];
+
+  // Body
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.55)";
+  ctx.shadowBlur = 70;
+  ctx.shadowOffsetY = 24;
+  const g = ctx.createLinearGradient(0, 0, CW, H);
+  g.addColorStop(0, rgba(mix(pal.base, [255, 255, 255], 0.09), 0.96));
+  g.addColorStop(0.55, rgba(pal.base, 0.95));
+  g.addColorStop(1, rgba(mix(pal.base, [0, 0, 0], 0.22), 0.96));
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.roundRect(0, 0, CW, H, 22);
+  ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = rgba(pal.accent, 0.38);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(1, 1, CW - 2, H - 2, 21);
+  ctx.stroke();
+
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
+
+  /* Header */
+  const hy = L.headerY + 22;
+  let lineStart = PAD;
+  if (o.showLogo) {
+    steamLogo(ctx, PAD + 21, hy, 21, text, rgba(mix(pal.base, [0, 0, 0], 0.1)));
+    setFont(ctx, font, 25, 800);
+    ctx.fillStyle = text;
+    const w = spaced(ctx, "STEAM", PAD + 56, hy + 9, 2.2);
+    lineStart = PAD + 56 + w + 26;
+  }
+  setFont(ctx, font, 22, 500);
+  const metas: { icon?: string; img?: Drawable | null; label: string }[] = [];
+  if (m.memberSince) metas.push({ icon: "calendar", label: strings.memberSince(m.memberSince) });
+  if (m.location) metas.push({ img: ready(assets.flag) ? assets.flag : null, icon: ready(assets.flag) ? undefined : "pin", label: m.location });
+  let mx = CW - PAD;
+  for (let i = metas.length - 1; i >= 0; i--) {
+    const it = metas[i];
+    const maxLabel = i === metas.length - 1 && metas.length > 1 ? 210 : 300;
+    const label = ellipsize(ctx, it.label, maxLabel);
+    const lw = ctx.measureText(label).width;
+    mx -= lw;
+    ctx.fillStyle = rgba(pal.text, 0.88);
+    ctx.fillText(label, mx, hy + 8);
+    mx -= 12;
+    if (it.img) {
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(it.img, mx - 30, hy - 10, 30, 20);
+      mx -= 30;
+    } else {
+      icon(ctx, it.icon!, mx - 25, hy - 12, 25, rgba(pal.text, 0.88));
+      mx -= 25;
+    }
+    if (i > 0) {
+      mx -= 22;
+      ctx.fillStyle = rgba(pal.text, 0.22);
+      ctx.fillRect(mx, hy - 14, 1.5, 28);
+      mx -= 22;
+    }
+  }
+  if (mx - 26 > lineStart + 20) {
+    ctx.fillStyle = faint;
+    ctx.fillRect(lineStart, hy, mx - 26 - lineStart, 1.5);
+  }
+
+  /* Profile row */
+  const py = L.profileY;
+  const hasFrame = o.avatarFrame && ready(assets.frame);
+  const av = hasFrame ? 176 : AVATAR;
+  const ax = PAD + (AVATAR - av) / 2;
+  const ay = py + (AVATAR - av) / 2;
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(ax, ay, av, av, hasFrame ? 2 : 10);
+  ctx.clip();
+  if (ready(assets.avatar)) ctx.drawImage(assets.avatar, ax, ay, av, av);
+  else placeholderAvatar(ctx, ax, ay, av, pal, m.name, font);
+  ctx.restore();
+  if (hasFrame) {
+    const fs = av * 1.22;
+    ctx.drawImage(assets.frame!, ax + av / 2 - fs / 2, ay + av / 2 - fs / 2, fs, fs);
+  } else {
+    ctx.strokeStyle = rgba(pal.accent, 0.5);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(ax, ay, av, av, 10);
+    ctx.stroke();
+  }
+
+  const RW = 280;
+  const rx = CW - PAD - RW;
+  const tx = PAD + AVATAR + 40;
+  const showLevel = m.level !== null;
+  const showBadge = o.showBadge && !!m.badge;
+  const textW = (showLevel || showBadge ? rx - 24 : CW - PAD) - tx;
+
+  let ty = py + 8;
+  fitSize(ctx, font, m.name, 800, 52, 28, textW);
+  ctx.fillStyle = text;
+  ctx.fillText(ellipsize(ctx, m.name, textW), tx, ty + 48);
+  ty += 66;
+  if (m.handle) {
+    setFont(ctx, font, 29, 500);
+    ctx.fillStyle = accent;
+    ctx.fillText(ellipsize(ctx, m.handle, textW), tx, ty + 30);
+    ty += 50;
+  }
+  if (o.showBio && m.bio.length) {
+    const lines = Math.max(1, Math.min(2, Math.floor((py + AVATAR + 6 - ty) / 38)));
+    drawBio(ctx, m.bio, assets, tx, ty, textW, lines, font, muted);
+  }
+
+  if (showLevel) {
+    const lv = m.level!;
+    const r = 38;
+    const cx = CW - PAD - r - 2;
+    const cy = py + (showBadge ? 40 : 100);
+    ctx.strokeStyle = LEVEL_COLORS[Math.floor((lv % 100) / 10)];
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    fitSize(ctx, font, String(lv), 700, 34, 18, r * 1.6);
+    ctx.fillStyle = text;
+    ctx.textAlign = "center";
+    ctx.fillText(String(lv), cx, cy + 12);
+    setFont(ctx, font, 31, 500);
+    ctx.textAlign = "right";
+    ctx.fillText(strings.level, cx - r - 16, cy + 11);
+    ctx.textAlign = "left";
+  }
+  if (showBadge) {
+    const b = m.badge!;
+    const by = py + 96;
+    const bh = 104;
+    ctx.fillStyle = rgba([0, 0, 0], pal.dark ? 0.28 : 0.1);
+    ctx.beginPath();
+    ctx.roundRect(rx, by, RW, bh, 8);
+    ctx.fill();
+    const ic = 64;
+    if (ready(assets.badge)) drawContain(ctx, assets.badge, rx + 20 + ic / 2, by + bh / 2, ic, ic);
+    else {
+      ctx.fillStyle = rgba(pal.accent, 0.85);
+      ctx.beginPath();
+      ctx.arc(rx + 20 + ic / 2, by + bh / 2, ic / 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      starIcon(ctx, rx + 20 + ic / 2 - 14, by + bh / 2 - 14, 28, rgba(pal.base));
+    }
+    const bx = rx + 20 + ic + 18;
+    const bw = rx + RW - 16 - bx;
+    setFont(ctx, font, 21, 700);
+    ctx.fillStyle = text;
+    ctx.fillText(ellipsize(ctx, b.title, bw), bx, by + (b.xp ? 46 : 60));
+    if (b.xp) {
+      setFont(ctx, font, 19, 400);
+      ctx.fillStyle = muted;
+      ctx.fillText(ellipsize(ctx, b.xp, bw), bx, by + 74);
+    }
+  }
+
+  /* Stats */
+  if (L.statsY !== null) {
+    const sy = L.statsY;
+    ctx.fillStyle = faint;
+    ctx.fillRect(PAD, sy - GAP, CW - PAD * 2, 1.5);
+    if (L.showcaseY !== null) ctx.fillRect(PAD, sy + 84 + GAP, CW - PAD * 2, 1.5);
+    const n = m.stats.length;
+    const colW = (CW - PAD * 2) / n;
+    m.stats.forEach((s, i) => {
+      const value = s.value.toLocaleString(o.cardLang === "en" ? "en-US" : o.cardLang === "pt" ? "pt-BR" : "es-CL");
+      const label = strings.stats[s.key];
+      setFont(ctx, font, 40, 700);
+      const vw = ctx.measureText(value).width;
+      setFont(ctx, font, 22, 400);
+      const lw = Math.min(ctx.measureText(label).width, colW - 70);
+      const gw = 40 + 16 + Math.max(vw, lw);
+      const colX = PAD + colW * i;
+      let gx = colX + (colW - gw) / 2;
+      if (n > 1 && i === 0) gx = colX;
+      if (n > 1 && i === n - 1) gx = colX + colW - gw;
+      icon(ctx, s.key, gx, sy + 22, 38, rgba(pal.text, 0.85));
+      setFont(ctx, font, 40, 700);
+      ctx.fillStyle = text;
+      ctx.fillText(value, gx + 56, sy + 40);
+      setFont(ctx, font, 22, 400);
+      ctx.fillStyle = rgba(pal.text, 0.85);
+      ctx.fillText(ellipsize(ctx, label, colW - 70), gx + 56, sy + 76);
+      if (i > 0) {
+        ctx.fillStyle = faint;
+        ctx.fillRect(colX, sy + 12, 1.5, 60);
+      }
+    });
+  }
+
+  /* Showcase */
+  if (L.showcaseY !== null && m.showcase) {
+    const s = m.showcase;
+    const x = PAD;
+    const y = L.showcaseY;
+    const w = CW - PAD * 2;
+    const h = 140;
+    const fill = mix(pal.base, [0, 0, 0], 0.3);
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 12);
+    ctx.clip();
+    ctx.fillStyle = rgba(fill);
+    ctx.fillRect(x, y, w, h);
+    const artX = x + w * 0.36;
+    if (ready(assets.showcaseArt)) {
+      drawCover(ctx, assets.showcaseArt, artX, y, w - (artX - x), h, s.imageX / 100, 0.35);
+    } else {
+      const ag = ctx.createLinearGradient(artX, y, x + w, y + h);
+      ag.addColorStop(0, rgba(pal.accent, 0.15));
+      ag.addColorStop(1, rgba(pal.accent, 0.55));
+      ctx.fillStyle = ag;
+      ctx.fillRect(artX, y, w, h);
+    }
+    const fade = ctx.createLinearGradient(artX, 0, artX + w * 0.28, 0);
+    fade.addColorStop(0, rgba(fill, 1));
+    fade.addColorStop(1, rgba(fill, 0));
+    ctx.fillStyle = fade;
+    ctx.fillRect(artX - 1, y, w * 0.28 + 2, h);
+    if (ready(assets.showcaseLogo)) {
+      ctx.shadowColor = "rgba(0,0,0,0.6)";
+      ctx.shadowBlur = 14;
+      drawContain(ctx, assets.showcaseLogo, x + w - 175, y + h / 2, 250, 96);
+      ctx.shadowBlur = 0;
+    }
+    ctx.restore();
+    ctx.strokeStyle = rgba(pal.accent, 0.3);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 12);
+    ctx.stroke();
+
+    const textMax = w * 0.52;
+    starIcon(ctx, x + 24, y + 19, 20, accent);
+    setFont(ctx, font, 17, 700);
+    ctx.fillStyle = accent;
+    spaced(ctx, ellipsize(ctx, s.label, textMax - 40), x + 52, y + 36, 2);
+    fitSize(ctx, font, s.title, 700, 33, 24, textMax);
+    ctx.fillStyle = "#fff";
+    ctx.fillText(ellipsize(ctx, s.title, textMax), x + 24, y + 80);
+    if (s.subtitle) {
+      setFont(ctx, font, 21, 500);
+      ctx.fillStyle = "rgba(255,255,255,0.86)";
+      ctx.fillText(ellipsize(ctx, s.subtitle, textMax), x + 24, y + 116);
+    }
+  }
+
+  /* Friend code + QR */
+  if (L.codeY !== null) {
+    const y = L.codeY;
+    const qs = 128;
+    const showQr = o.qr && !!m.qrText;
+    if (o.showFriendCode && m.friendCode) {
+      icon(ctx, "userPlus", PAD, y + 2, 28, accent);
+      setFont(ctx, font, 21, 700);
+      ctx.fillStyle = accent;
+      spaced(ctx, strings.friendCode, PAD + 40, y + 24, 3);
+      fitSize(ctx, font, m.friendCode, 800, 88, 40, CW - PAD * 2 - (showQr ? qs + 30 : 0));
+      ctx.fillStyle = text;
+      ctx.fillText(m.friendCode, PAD - 3, y + 118);
+    }
+    if (showQr) {
+      const q = qrModules(m.qrText);
+      const qx = CW - PAD - qs;
+      const qy = y - 6;
+      ctx.fillStyle = "#fff";
+      ctx.beginPath();
+      ctx.roundRect(qx, qy, qs, qs, 10);
+      ctx.fill();
+      const inner = qs - 16;
+      const cell = inner / q.size;
+      ctx.fillStyle = "#111";
+      for (let r = 0; r < q.size; r++) {
+        for (let c = 0; c < q.size; c++) {
+          if (q.data[r * q.size + c]) {
+            ctx.fillRect(qx + 8 + c * cell, qy + 8 + r * cell, cell + 0.4, cell + 0.4);
+          }
+        }
+      }
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Scene                                                               */
+/* ------------------------------------------------------------------ */
+
+export interface RenderExtras {
+  safeZone?: boolean;
+}
+
+export function renderScene(
+  ctx: CanvasRenderingContext2D,
+  m: CardModel,
+  o: CardOptions,
+  assets: CardAssets,
+  t: number,
+  font: string,
+  extras: RenderExtras = {},
+) {
+  const { w: W, h: H } = FORMATS[o.format];
+  const pal = palette(o.base, o.accent);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+
+  // Background
+  ctx.fillStyle = "#07060b";
+  ctx.fillRect(0, 0, W, H);
+  if (ready(assets.background)) {
+    drawCover(ctx, assets.background, 0, 0, W, H, o.bgX / 100, o.bgY / 100, o.bgZoom);
+  } else {
+    const g = ctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, rgba(mix(pal.base, [0, 0, 0], 0.55)));
+    g.addColorStop(1, rgba(mix(pal.base, [0, 0, 0], 0.85)));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    const glow = (cx: number, cy: number, r: number, c: RGB, a: number) => {
+      const rg = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      rg.addColorStop(0, rgba(c, a));
+      rg.addColorStop(1, rgba(c, 0));
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, 0, W, H);
+    };
+    glow(W * 0.15, H * 0.2, Math.max(W, H) * 0.6, pal.accent, 0.35);
+    glow(W * 0.9, H * 0.85, Math.max(W, H) * 0.55, mix(pal.accent, [80, 180, 255], 0.5), 0.25);
+  }
+  if (o.dim > 0) {
+    ctx.fillStyle = `rgba(0,0,0,${o.dim / 100})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+  const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
+  vg.addColorStop(0, "rgba(0,0,0,0)");
+  vg.addColorStop(1, "rgba(0,0,0,0.45)");
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Particles
+  if (o.particles) {
+    const color: RGB =
+      o.particleColor === "accent"
+        ? pal.accent
+        : o.particleColor === "custom"
+          ? hexToRgb(o.particleCustom)
+          : [255, 250, 240];
+    drawParticles(ctx, W, H, o, color, t);
+  }
+
+  // Card placement
+  const L = layoutCard(m, o);
+  const horizontal = W > H;
+  const fit = horizontal
+    ? Math.min((0.54 * W) / CW, (0.82 * H) / L.height)
+    : Math.min((0.9 * W) / CW, (0.8 * H) / L.height);
+  const maxFit = Math.min((0.96 * W) / CW, (0.96 * H) / L.height);
+  const s = Math.min(fit * o.cardScale, maxFit);
+  const cw = CW * s;
+  const ch = L.height * s;
+  let x = (W - cw) / 2;
+  let y = (H - ch) / 2;
+  if (horizontal) {
+    const mx = Math.max(W * 0.06, (W - cw) * 0.12);
+    if (o.position === "start") x = mx;
+    if (o.position === "end") x = W - mx - cw;
+  } else {
+    const top = o.format === "story" ? STORY_SAFE.top + 20 : H * 0.05;
+    const bottom = o.format === "story" ? STORY_SAFE.bottom + 20 : H * 0.05;
+    if (o.position === "start") y = Math.min(top, (H - ch) / 2);
+    if (o.position === "end") y = Math.max(H - bottom - ch, (H - ch) / 2);
+  }
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+  drawCard(ctx, m, o, assets, L, pal, font);
+  ctx.restore();
+
+  if (extras.safeZone && o.format === "story") {
+    ctx.save();
+    ctx.fillStyle = "rgba(255,70,90,0.18)";
+    ctx.fillRect(0, 0, W, STORY_SAFE.top);
+    ctx.fillRect(0, H - STORY_SAFE.bottom, W, STORY_SAFE.bottom);
+    ctx.strokeStyle = "rgba(255,90,110,0.85)";
+    ctx.setLineDash([16, 12]);
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, STORY_SAFE.top);
+    ctx.lineTo(W, STORY_SAFE.top);
+    ctx.moveTo(0, H - STORY_SAFE.bottom);
+    ctx.lineTo(W, H - STORY_SAFE.bottom);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
