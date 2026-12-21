@@ -1,38 +1,30 @@
 import type { SteamProfile } from "./types";
 
-/** Fictional profile used for the demo. Images are left empty: the renderer draws placeholders. */
-export const DEMO_PROFILE: SteamProfile = {
+/**
+ * Offline placeholder, only used if the default profile can't be fetched from Steam.
+ * Images are left empty: the renderer draws placeholders.
+ */
+export const FALLBACK_PROFILE: SteamProfile = {
   steamid: "76561198000000000",
   friendCode: "39734272",
   url: "https://steamcommunity.com/profiles/76561198000000000/",
-  name: "Luna",
-  handle: "@luna.plays",
+  name: "Player One",
+  handle: "@playerone",
   realName: null,
-  location: "Valparaíso, Chile",
+  location: null,
   country: null,
   flag: null,
   memberSince: 2016,
   level: 42,
-  bio: [{ type: "text", value: "Cazadora de logros, fan de los metroidvania y del café a las 3 am." }],
+  bio: [{ type: "text", value: "Steam no respondió. Pega tu perfil arriba para ver tu tarjeta." }],
   avatar: null,
   frame: null,
   frameAnimated: null,
   background: null,
   backgroundVideo: null,
-  badge: { title: "Night Owl", xp: "300 XP", icon: null },
-  stats: { games: 214, screenshots: 87, badges: 61, reviews: 15, friends: 132 },
-  games: [
-    {
-      kind: "favorite",
-      appid: "0",
-      name: "Starlight Odyssey",
-      hours: "312",
-      achievements: "58/60",
-      hero: "",
-      logo: "",
-      capsule: null,
-    },
-  ],
+  badge: null,
+  stats: { games: 120, screenshots: 40, badges: 30, reviews: 10 },
+  games: [],
   isPrivate: false,
   demo: true,
 };

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadFirst, loadImage, loadVideo } from "@/lib/assets";
-import { DEMO_PROFILE } from "@/lib/demo";
+import { DEFAULT_PROFILE } from "@/lib/config";
+import { FALLBACK_PROFILE } from "@/lib/demo";
 import { CARD, LANGS, UI, type Lang } from "@/lib/i18n";
 import {
   buildModel,
@@ -11,6 +12,7 @@ import {
   DEFAULT_BASE,
   DEFAULT_OPTIONS,
   EMPTY_ASSETS,
+  FORMAT_PRESETS,
   FORMATS,
   renderScene,
   type CardAssets,
@@ -221,7 +223,7 @@ function readSaved(): Saved {
   // Links like /?p=<profile>&format=story override what was saved.
   const params = new URLSearchParams(location.search);
   const format = params.get("format");
-  if (format && format in FORMATS) opts.format = format as FormatKey;
+  if (format && format in FORMATS) Object.assign(opts, { format, ...FORMAT_PRESETS[format as FormatKey] });
   return { lang, input: params.get("p") ?? saved?.input ?? "", opts };
 }
 
@@ -251,20 +253,21 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
   const t = UI[lang];
 
   const [input, setInput] = useState(initial.input);
-  const [profile, setProfile] = useState<SteamProfile>(DEMO_PROFILE);
-  const [loading, setLoading] = useState(!!initial.input);
+  const [profile, setProfile] = useState<SteamProfile>(FALLBACK_PROFILE);
+  // true until the first profile (saved or default) arrives
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [opts, setOpts] = useState<CardOptions>(initial.opts);
   const [tab, setTab] = useState<Tab>("format");
   const [uploads, setUploads] = useState<Uploads>({ bg: null, art: null, logo: null });
   const [assets, setAssets] = useState<CardAssets>(EMPTY_ASSETS);
-  const [safeZone, setSafeZone] = useState(true);
+  const [safeZone, setSafeZone] = useState(false);
   const [exportKind, setExportKind] = useState<ExportKind>("png");
   const [recording, setRecording] = useState<{ progress: number } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const stateRef = useRef({ model: buildModel(DEMO_PROFILE, DEFAULT_OPTIONS, { art: null, logo: null }), opts, assets, safeZone });
+  const stateRef = useRef({ model: buildModel(FALLBACK_PROFILE, DEFAULT_OPTIONS, { art: null, logo: null }), opts, assets, safeZone });
   const timeOrigin = useRef(0);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const cancelledRef = useRef(false);
@@ -296,20 +299,17 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
     [applyResult],
   );
 
-  // Reload the last profile on start (keeping the saved showcase choice).
+  // On start: the last profile (keeping the saved showcase choice), or the default one.
   const restored = useRef(false);
   useEffect(() => {
-    if (restored.current || !initial.input) return;
+    if (restored.current) return;
     restored.current = true;
-    requestProfile(initial.input).then((r) => applyResult(r, false));
+    requestProfile(initial.input || DEFAULT_PROFILE).then((r) => applyResult(r, false));
   }, [initial.input, applyResult]);
 
   useEffect(() => {
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ lang, opts, input: profile.demo ? "" : input }),
-    );
-  }, [lang, opts, input, profile.demo]);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ lang, opts, input }));
+  }, [lang, opts, input]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -504,10 +504,9 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
     loadProfile(input);
   };
 
-  const showDemo = () => {
-    setProfile(DEMO_PROFILE);
+  const showExample = () => {
     setInput("");
-    setError(null);
+    loadProfile(DEFAULT_PROFILE);
     document.getElementById("studio")?.scrollIntoView({ behavior: "smooth" });
   };
 
@@ -519,7 +518,7 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
           Playercard
         </Link>
         <nav>
-          <button type="button" className="link" onClick={showDemo}>
+          <button type="button" className="link" onClick={showExample}>
             {t.demo}
           </button>
           <a className="link" href="#how">
@@ -564,8 +563,14 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
               {fmt.w} × {fmt.h} · {fmt.ratio} · {opts.fps} FPS
             </span>
           </div>
-          <div className={`stage ${horizontal ? "wide" : "tall"}`}>
+          <div className={`stage ${horizontal ? "wide" : "tall"} ${loading ? "loading" : ""}`}>
             <canvas ref={canvasRef} width={fmt.w} height={fmt.h} style={{ aspectRatio: `${fmt.w} / ${fmt.h}` }} />
+            {loading && (
+              <div className="stage-overlay">
+                <span className="spinner" aria-hidden />
+                {t.loading}
+              </div>
+            )}
           </div>
 
           <div className="export">
@@ -635,7 +640,7 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
                         key={f}
                         type="button"
                         className={`format ${opts.format === f ? "active" : ""}`}
-                        onClick={() => set("format", f)}
+                        onClick={() => setOpts((o) => ({ ...o, format: f, ...FORMAT_PRESETS[f] }))}
                       >
                         <FormatThumb format={f} />
                         <span className="format-name">
@@ -729,15 +734,41 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
                   </div>
                   {!uploads.bg && (profile.background || profile.backgroundVideo) && <div className="hint">✓ {t.bgSteam}</div>}
                 </Field>
+                <Field label={t.bgMode} hint={t.bgModeHints[opts.bgMode]}>
+                  <Segmented
+                    value={opts.bgMode}
+                    onChange={(v) => set("bgMode", v)}
+                    options={[
+                      { value: "blur", label: t.bgModes.blur },
+                      { value: "tile", label: t.bgModes.tile },
+                      { value: "cover", label: t.bgModes.cover },
+                    ]}
+                  />
+                </Field>
+                {opts.bgMode === "blur" && (
+                  <Field label={t.bgBlur}>
+                    <Slider value={opts.bgBlur} min={0} max={100} onChange={(v) => set("bgBlur", v)} format={(v) => `${v}%`} />
+                  </Field>
+                )}
+                {opts.bgMode === "tile" && (
+                  <>
+                    <Field label={t.tileSize}>
+                      <Slider value={opts.tileSize} min={10} max={100} onChange={(v) => set("tileSize", v)} format={(v) => `${v}%`} />
+                    </Field>
+                    <Toggle label={t.tileMirror} checked={opts.tileMirror} onChange={(v) => set("tileMirror", v)} />
+                  </>
+                )}
                 <Field label={t.bgPosition}>
                   <Slider value={opts.bgX} min={0} max={100} onChange={(v) => set("bgX", v)} format={(v) => `${v}%`} />
                 </Field>
                 <Field label={t.bgPositionY}>
                   <Slider value={opts.bgY} min={0} max={100} onChange={(v) => set("bgY", v)} format={(v) => `${v}%`} />
                 </Field>
-                <Field label={t.bgZoom}>
-                  <Slider value={opts.bgZoom} min={1} max={2.5} step={0.05} onChange={(v) => set("bgZoom", v)} format={(v) => `${v.toFixed(2)}×`} />
-                </Field>
+                {opts.bgMode !== "tile" && (
+                  <Field label={t.bgZoom}>
+                    <Slider value={opts.bgZoom} min={1} max={2.5} step={0.05} onChange={(v) => set("bgZoom", v)} format={(v) => `${v.toFixed(2)}×`} />
+                  </Field>
+                )}
               </>
             )}
 

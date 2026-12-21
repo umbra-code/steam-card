@@ -15,6 +15,17 @@ export const FORMATS: Record<FormatKey, { w: number; h: number; ratio: string }>
   portrait: { w: 1080, h: 1350, ratio: "4:5" },
 };
 
+/**
+ * Layout applied when the user picks a format, so the card and the background
+ * don't land on top of each other (e.g. in a story: background up, card down).
+ */
+export const FORMAT_PRESETS: Record<FormatKey, Pick<CardOptions, "position" | "bgY">> = {
+  landscape: { position: "center", bgY: 50 },
+  story: { position: "end", bgY: 18 },
+  square: { position: "center", bgY: 50 },
+  portrait: { position: "end", bgY: 0 },
+};
+
 /** Instagram Stories UI covers roughly these bands (px at 1080×1920). */
 export const STORY_SAFE = { top: 250, bottom: 340 };
 
@@ -25,6 +36,11 @@ export interface CardOptions {
   base: string;
   accent: string;
   dim: number;
+  /** blur: whole image centered + blurred fill; cover: crop to fill; tile: repeat as a mosaic */
+  bgMode: "blur" | "cover" | "tile";
+  bgBlur: number;
+  tileSize: number;
+  tileMirror: boolean;
   bgX: number;
   bgY: number;
   bgZoom: number;
@@ -58,6 +74,10 @@ export const DEFAULT_OPTIONS: CardOptions = {
   base: DEFAULT_BASE,
   accent: DEFAULT_ACCENT,
   dim: 25,
+  bgMode: "blur",
+  bgBlur: 45,
+  tileSize: 50,
+  tileMirror: true,
   bgX: 50,
   bgY: 50,
   bgZoom: 1,
@@ -973,6 +993,138 @@ function drawCard(
 }
 
 /* ------------------------------------------------------------------ */
+/* Background                                                          */
+/* ------------------------------------------------------------------ */
+
+// Offscreen results for still images, so the expensive work runs once, not every frame.
+const bgCache = new WeakMap<Drawable, Map<string, HTMLCanvasElement>>();
+function cached(img: Drawable, key: string, make: () => HTMLCanvasElement) {
+  if (img instanceof HTMLVideoElement) return make();
+  let m = bgCache.get(img);
+  if (!m) {
+    m = new Map();
+    bgCache.set(img, m);
+  }
+  let c = m.get(key);
+  if (!c) {
+    if (m.size > 12) m.clear();
+    c = make();
+    m.set(key, c);
+  }
+  return c;
+}
+
+function canvas(w: number, h: number) {
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w));
+  c.height = Math.max(1, Math.round(h));
+  return c;
+}
+
+let filterSupport: boolean | null = null;
+function supportsFilter() {
+  if (filterSupport === null) {
+    const c = canvas(1, 1).getContext("2d")!;
+    c.filter = "blur(2px)";
+    filterSupport = c.filter === "blur(2px)";
+  }
+  return filterSupport;
+}
+
+/** Zoomed, blurred copy of the image covering the whole frame (quarter resolution). */
+function blurredFill(img: Drawable, W: number, H: number, strength: number) {
+  return cached(img, `fill:${W}x${H}:${strength}`, () => {
+    const q = 4;
+    const c = canvas(W / q, H / q);
+    const cx = c.getContext("2d")!;
+    const radius = (4 + strength * 0.6) / q;
+    if (supportsFilter()) {
+      cx.filter = `blur(${radius}px)`;
+      // overscan so the blur doesn't fade to transparent at the edges
+      const o = radius * 3;
+      drawCover(cx, img, -o, -o, c.width + o * 2, c.height + o * 2, 0.5, 0.5, 1.1);
+    } else {
+      // Safari fallback: downscale hard, then scale back up (bilinear = soft)
+      const k = 2 + strength / 12;
+      const tiny = canvas(c.width / k, c.height / k);
+      drawCover(tiny.getContext("2d")!, img, 0, 0, tiny.width, tiny.height, 0.5, 0.5, 1.1);
+      cx.imageSmoothingQuality = "high";
+      cx.drawImage(tiny, 0, 0, c.width, c.height);
+    }
+    return c;
+  });
+}
+
+/** The image scaled to fit, with feathered edges where it doesn't touch the frame. */
+function featheredImage(img: Drawable, dw: number, dh: number, fadeX: boolean, fadeY: boolean) {
+  return cached(img, `feather:${Math.round(dw)}x${Math.round(dh)}:${fadeX}:${fadeY}`, () => {
+    const c = canvas(dw, dh);
+    const cx = c.getContext("2d")!;
+    cx.imageSmoothingQuality = "high";
+    cx.drawImage(img, 0, 0, c.width, c.height);
+    cx.globalCompositeOperation = "destination-in";
+    const mask = (x0: number, y0: number, x1: number, y1: number, f: number) => {
+      const g = cx.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(f, "rgba(0,0,0,1)");
+      g.addColorStop(1 - f, "rgba(0,0,0,1)");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      cx.fillStyle = g;
+      cx.fillRect(0, 0, c.width, c.height);
+    };
+    if (fadeX) mask(0, 0, c.width, 0, 0.08);
+    if (fadeY) mask(0, 0, 0, c.height, 0.1);
+    return c;
+  });
+}
+
+function drawBackground(ctx: CanvasRenderingContext2D, img: Drawable, o: CardOptions, W: number, H: number) {
+  const d = dims(img);
+  const fx = o.bgX / 100;
+  const fy = o.bgY / 100;
+
+  if (o.bgMode === "cover") {
+    drawCover(ctx, img, 0, 0, W, H, fx, fy, o.bgZoom);
+    return;
+  }
+
+  if (o.bgMode === "tile") {
+    const th = Math.max(24, H * (o.tileSize / 100));
+    const tw = (th * d.w) / d.h;
+    // offset by framing so the user can slide the pattern around
+    const ox = -((fx * tw * 2) % (tw * 2));
+    const oy = -((fy * th * 2) % (th * 2));
+    for (let j = 0, y = oy; y < H; j++, y += th) {
+      for (let i = 0, x = ox; x < W; i++, x += tw) {
+        const flipX = o.tileMirror && i % 2 === 1;
+        const flipY = o.tileMirror && j % 2 === 1;
+        if (!flipX && !flipY) {
+          ctx.drawImage(img, x, y, tw + 0.5, th + 0.5);
+          continue;
+        }
+        ctx.save();
+        ctx.translate(x + (flipX ? tw : 0), y + (flipY ? th : 0));
+        ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1);
+        ctx.drawImage(img, 0, 0, tw + 0.5, th + 0.5);
+        ctx.restore();
+      }
+    }
+    return;
+  }
+
+  // blur: blurred fill + whole image centered on top
+  ctx.drawImage(blurredFill(img, W, H, o.bgBlur), 0, 0, W, H);
+  ctx.fillStyle = "rgba(0,0,0,0.12)";
+  ctx.fillRect(0, 0, W, H);
+  const s = Math.min(W / d.w, H / d.h) * o.bgZoom;
+  const dw = d.w * s;
+  const dh = d.h * s;
+  const fadeX = dw < W - 1 || o.bgZoom > 1;
+  const fadeY = dh < H - 1 || o.bgZoom > 1;
+  ctx.drawImage(featheredImage(img, dw, dh, fadeX, fadeY), (W - dw) * fx, (H - dh) * fy, dw, dh);
+}
+
+/* ------------------------------------------------------------------ */
 /* Scene                                                               */
 /* ------------------------------------------------------------------ */
 
@@ -999,7 +1151,7 @@ export function renderScene(
   ctx.fillStyle = "#07060b";
   ctx.fillRect(0, 0, W, H);
   if (ready(assets.background)) {
-    drawCover(ctx, assets.background, 0, 0, W, H, o.bgX / 100, o.bgY / 100, o.bgZoom);
+    drawBackground(ctx, assets.background, o, W, H);
   } else {
     const g = ctx.createLinearGradient(0, 0, W, H);
     g.addColorStop(0, rgba(mix(pal.base, [0, 0, 0], 0.55)));
@@ -1068,12 +1220,9 @@ export function renderScene(
 
   if (extras.safeZone && o.format === "story") {
     ctx.save();
-    ctx.fillStyle = "rgba(255,70,90,0.18)";
-    ctx.fillRect(0, 0, W, STORY_SAFE.top);
-    ctx.fillRect(0, H - STORY_SAFE.bottom, W, STORY_SAFE.bottom);
-    ctx.strokeStyle = "rgba(255,90,110,0.85)";
-    ctx.setLineDash([16, 12]);
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(255,255,255,0.55)";
+    ctx.setLineDash([14, 12]);
+    ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(0, STORY_SAFE.top);
     ctx.lineTo(W, STORY_SAFE.top);
