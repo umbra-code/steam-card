@@ -1,8 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
+  // Dev only: lets phones/tablets on the local network open `npm run dev`
+  // (e.g. http://192.168.100.81:3000). Has no effect on production builds.
+  allowedDevOrigins: ["192.168.*.*", "10.*.*.*"],
   partialPrefetching: true,
 };
 
