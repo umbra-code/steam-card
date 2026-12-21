@@ -182,6 +182,9 @@ const ui = {
     share: "Compartir",
     exporting: "Grabando…",
     cancel: "Cancelar",
+    copyLink: "Copiar enlace",
+    linkCopied: "Enlace copiado",
+    linkUploadsNote: "El enlace no incluye las imágenes que subiste.",
     videoNote:
       "El video se graba en tiempo real: deja esta pestaña abierta y visible hasta que termine.",
     videoUnsupported: "Tu navegador no puede grabar video. Usa Chrome o Edge de escritorio.",
@@ -302,6 +305,9 @@ const ui = {
     share: "Share",
     exporting: "Recording…",
     cancel: "Cancel",
+    copyLink: "Copy link",
+    linkCopied: "Link copied",
+    linkUploadsNote: "The link doesn't include the images you uploaded.",
     videoNote: "Video records in real time: keep this tab open and visible until it finishes.",
     videoUnsupported: "Your browser can't record video. Use desktop Chrome or Edge.",
     errors: {
@@ -421,6 +427,9 @@ const ui = {
     share: "Compartilhar",
     exporting: "Gravando…",
     cancel: "Cancelar",
+    copyLink: "Copiar link",
+    linkCopied: "Link copiado",
+    linkUploadsNote: "O link não inclui as imagens que você enviou.",
     videoNote:
       "O vídeo é gravado em tempo real: mantenha esta aba aberta e visível até terminar.",
     videoUnsupported: "Seu navegador não grava vídeo. Use Chrome ou Edge no computador.",

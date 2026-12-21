@@ -332,6 +332,12 @@ a {
 .export .hint {
   margin: 10px 0 0;
 }
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
 .progress {
   position: relative;
   width: 200px;
@@ -935,7 +941,11 @@ a {
   .how ol {
     grid-template-columns: 1fr;
   }
-  /* one compact row: [PNG | Video] [Share] [Download] */
+  /* one compact row: [PNG | Video] [link] [Share] [Download] */
+  .export-actions .btn.link-btn {
+    flex: none;
+    padding: 10px 11px;
+  }
   .export-row {
     flex-wrap: nowrap;
     gap: 8px;

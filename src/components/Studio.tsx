@@ -24,6 +24,7 @@ import {
   type Drawable,
   type FormatKey,
 } from "@/lib/render";
+import { buildShareQuery, optionsFromLink, parseFormat, profileKey, SHARE_PARAMS } from "@/lib/share";
 import { findTheme, normalizeHex, THEMES } from "@/lib/themes";
 import { ALL_STATS, type StatKey, type SteamProfile } from "@/lib/types";
 import { usePreviewGestures } from "./usePreviewGestures";
@@ -240,6 +241,21 @@ async function shareBlob(blob: Blob, name: string) {
   return false;
 }
 
+function LinkIcon({ done }: { done: boolean }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      {done ? (
+        <path d="M20 6 9 17l-5-5" />
+      ) : (
+        <>
+          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 function FormatThumb({ format }: { format: FormatKey }) {
   const { w, h } = FORMATS[format];
   const s = 34 / Math.max(w, h);
@@ -266,7 +282,7 @@ function readSaved(): Saved {
   const navLang = navigator.language.slice(0, 2) as Lang;
   const lang: Lang = saved?.lang && LANGS.includes(saved.lang) ? saved.lang : LANGS.includes(navLang) ? navLang : "en";
   const o = saved?.opts;
-  const opts: CardOptions = o
+  let opts: CardOptions = o
     ? {
         ...DEFAULT_OPTIONS,
         ...o,
@@ -274,11 +290,14 @@ function readSaved(): Saved {
         overrides: { ...DEFAULT_OPTIONS.overrides, ...o.overrides },
       }
     : { ...DEFAULT_OPTIONS, cardLang: lang };
-  // Links like /?p=<profile>&format=story override what was saved.
+  // Links override what was saved: /?p=<profile>&format=story, and shared cards
+  // (&c=<config>) bring their whole design.
   const params = new URLSearchParams(location.search);
-  const format = params.get("format");
-  if (format && format in FORMATS) Object.assign(opts, { format, ...FORMAT_PRESETS[format as FormatKey] });
-  return { lang, input: params.get("p") ?? saved?.input ?? "", opts };
+  const format = parseFormat(params.get(SHARE_PARAMS.format));
+  const config = params.get(SHARE_PARAMS.config);
+  if (config) opts = optionsFromLink(format ?? "landscape", config, lang);
+  else if (format) Object.assign(opts, { format, ...FORMAT_PRESETS[format] });
+  return { lang, input: params.get(SHARE_PARAMS.profile) ?? saved?.input ?? "", opts };
 }
 
 async function requestProfile(value: string): Promise<{ profile: SteamProfile } | { error: string }> {
@@ -360,6 +379,9 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
     if (restored.current) return;
     restored.current = true;
     requestProfile(initial.input || DEFAULT_PROFILE).then((r) => applyResult(r, false));
+    // What the link carried now lives in the saved state; a clean URL means a reload
+    // won't bring the shared design back over later edits.
+    if (location.search) history.replaceState(history.state, "", location.pathname + location.hash);
   }, [initial.input, applyResult]);
 
   useEffect(() => {
@@ -565,6 +587,25 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
 
   const [canShare] = useState(detectFileShare);
 
+  /* ---------- link to this card ---------- */
+  const [linkCopied, setLinkCopied] = useState(false);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(copiedTimer.current), []);
+  // Uploads are local files: links can't carry them.
+  const hasUploads = !!(uploads.bg || uploads.art || uploads.logo);
+  const copyLink = async () => {
+    const url = `${location.origin}/?${buildShareQuery(profileKey(profile), opts)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      window.prompt(t.copyLink, url);
+      return;
+    }
+    setLinkCopied(true);
+    clearTimeout(copiedTimer.current);
+    copiedTimer.current = setTimeout(() => setLinkCopied(false), 2000);
+  };
+
   /* ---------- uploads ---------- */
   const replaceUpload = (key: keyof Uploads, value: Uploads[keyof Uploads]) => {
     setUploads((u) => {
@@ -716,6 +757,17 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
                   </>
                 ) : (
                   <>
+                    <button
+                      type="button"
+                      className="btn ghost link-btn"
+                      disabled={profile.demo || loading}
+                      onClick={copyLink}
+                      title={t.copyLink}
+                      aria-label={linkCopied ? t.linkCopied : t.copyLink}
+                    >
+                      <LinkIcon done={linkCopied} />
+                      <span className="hide-sm">{linkCopied ? t.linkCopied : t.copyLink}</span>
+                    </button>
                     {canShare && (
                       <button type="button" className="btn ghost" disabled={busy} onClick={() => runExport("share")}>
                         {t.share}
@@ -730,6 +782,7 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
               </div>
             </div>
             {exportKind === "video" && <p className="hint">{t.videoNote}</p>}
+            {hasUploads && <p className="hint">{t.linkUploadsNote}</p>}
           </div>
         </section>
 
