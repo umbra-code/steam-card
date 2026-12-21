@@ -1,19 +1,7 @@
 import type { NextRequest } from "next/server";
+import { isSteamAsset as allowed, MAX_IMAGE_BYTES as MAX_BYTES } from "@/lib/steamHosts";
 
 // Image proxy so the canvas stays untainted (some Steam CDNs send no CORS headers).
-const ALLOWED_HOSTS = [
-  "steamstatic.com",
-  "steamcommunity.com",
-  "steampowered.com",
-  "steamusercontent.com",
-  "akamaihd.net",
-];
-const MAX_BYTES = 15 * 1024 * 1024;
-
-function allowed(url: URL) {
-  if (url.protocol !== "https:") return false;
-  return ALLOWED_HOSTS.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`));
-}
 
 export async function GET(request: NextRequest) {
   const src = request.nextUrl.searchParams.get("src");

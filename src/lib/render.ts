@@ -244,15 +244,43 @@ export const EMPTY_ASSETS: CardAssets = {
   emotes: new Map(),
 };
 
+/**
+ * What the renderer needs from its environment. The browser uses the DOM; the
+ * server (link-preview images) plugs in @napi-rs/canvas via configureRenderer().
+ */
+interface RenderHost {
+  createCanvas(w: number, h: number): HTMLCanvasElement;
+  path2D(d: string): Path2D;
+  /** Font family to use for a weight (the server registers one family per weight). */
+  fontFamily?(family: string, weight: number): string;
+}
+
+let host: RenderHost = {
+  createCanvas: (w, h) => {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    return c;
+  },
+  path2D: (d) => new Path2D(d),
+};
+
+export function configureRenderer(h: Partial<RenderHost>) {
+  host = { ...host, ...h };
+}
+
+const isVideo = (img: Drawable): img is HTMLVideoElement =>
+  typeof HTMLVideoElement !== "undefined" && img instanceof HTMLVideoElement;
+
 function dims(img: Drawable): { w: number; h: number } {
-  if (img instanceof HTMLVideoElement) return { w: img.videoWidth, h: img.videoHeight };
+  if (isVideo(img)) return { w: img.videoWidth, h: img.videoHeight };
   return { w: img.naturalWidth, h: img.naturalHeight };
 }
 
 function ready(img: Drawable | null | undefined): img is Drawable {
   if (!img) return false;
   const d = dims(img);
-  if (img instanceof HTMLVideoElement && img.readyState < 2) return false;
+  if (isVideo(img) && img.readyState < 2) return false;
   return d.w > 0 && d.h > 0;
 }
 
@@ -359,7 +387,7 @@ const pathCache = new Map<string, Path2D>();
 function path(d: string) {
   let p = pathCache.get(d);
   if (!p) {
-    p = new Path2D(d);
+    p = host.path2D(d);
     pathCache.set(d, p);
   }
   return p;
@@ -387,7 +415,7 @@ function starIcon(ctx: CanvasRenderingContext2D, x: number, y: number, size: num
 }
 
 function setFont(ctx: CanvasRenderingContext2D, family: string, size: number, weight = 400) {
-  ctx.font = `${weight} ${size}px ${family}`;
+  ctx.font = `${weight} ${size}px ${host.fontFamily ? host.fontFamily(family, weight) : family}`;
 }
 
 function spaced(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, spacing: number, draw = true) {
@@ -1017,7 +1045,7 @@ function drawCard(
 // Offscreen results for still images, so the expensive work runs once, not every frame.
 const bgCache = new WeakMap<Drawable, Map<string, HTMLCanvasElement>>();
 function cached(img: Drawable, key: string, make: () => HTMLCanvasElement) {
-  if (img instanceof HTMLVideoElement) return make();
+  if (isVideo(img)) return make();
   let m = bgCache.get(img);
   if (!m) {
     m = new Map();
@@ -1033,10 +1061,7 @@ function cached(img: Drawable, key: string, make: () => HTMLCanvasElement) {
 }
 
 function canvas(w: number, h: number) {
-  const c = document.createElement("canvas");
-  c.width = Math.max(1, Math.round(w));
-  c.height = Math.max(1, Math.round(h));
-  return c;
+  return host.createCanvas(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
 }
 
 /** Single-color copy of an image (keeps its alpha), rendered at 2× for crisp text. */
