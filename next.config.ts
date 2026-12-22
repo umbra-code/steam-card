@@ -8,9 +8,9 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   // Link-preview images are drawn on the server with a native canvas…
   serverExternalPackages: ["@napi-rs/canvas"],
-  // …using these fonts, read from disk at runtime.
+  // …using these fonts and the example profile's art, read from disk at runtime.
   outputFileTracingIncludes: {
-    "/api/og": ["./src/assets/fonts/*.ttf"],
+    "/api/og": ["./src/assets/fonts/*.ttf", "./public/demo/*"],
   },
 };
 

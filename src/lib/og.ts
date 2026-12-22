@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { createCanvas, GlobalFonts, loadImage, Path2D } from "@napi-rs/canvas";
 import {
@@ -12,6 +13,7 @@ import {
   type Drawable,
   type FormatKey,
 } from "./render";
+import { DEMO_PROFILE } from "./demo";
 import { OG_SIZE } from "./og-size";
 import { optionsFromLink } from "./share";
 import { fetchProfile } from "./steam";
@@ -41,8 +43,20 @@ function setUpRenderer() {
   });
 }
 
+const PUBLIC_DIR = path.join(process.cwd(), "public");
+
 async function fetchImage(src: string | null | undefined): Promise<Drawable | null> {
   if (!src) return null;
+  // the example profile's art ships with the site
+  if (src.startsWith("/demo/")) {
+    const file = path.join(PUBLIC_DIR, path.normalize(src));
+    if (!file.startsWith(path.join(PUBLIC_DIR, "demo"))) return null;
+    try {
+      return (await loadImage(await readFile(file))) as unknown as Drawable;
+    } catch {
+      return null;
+    }
+  }
   let url: URL;
   try {
     url = new URL(src);
@@ -77,10 +91,13 @@ function previewOptions(format: FormatKey, config: string | null): CardOptions {
   return { ...o, format: "landscape", ...FORMAT_PRESETS.landscape, bgX: 50, bgZoom: 1, cardScale: 1 };
 }
 
-/** Throws ProfileError when the profile can't be read. */
+/**
+ * An empty profile means the example one. Throws ProfileError when a Steam
+ * profile can't be read.
+ */
 export async function renderPreview(profileInput: string, format: FormatKey, config: string | null) {
   setUpRenderer();
-  const profile = await fetchProfile(profileInput);
+  const profile = profileInput ? await fetchProfile(profileInput) : DEMO_PROFILE;
   const o = previewOptions(format, config);
   // Uploaded images never reach a link, so the showcase falls back to the game's art.
   const model = buildModel(profile, o, { art: null, logo: null });

@@ -153,13 +153,18 @@ export function optionsFromLink(format: FormatKey, config: string | null | undef
   return { ...baseOptions(format, cardLang), ...decodeConfig(config) };
 }
 
-/** Short profile id for links: the custom URL name when there is one, else the SteamID64. */
-export function profileKey(p: { url: string; steamid: string }) {
+/**
+ * Short profile id for links: the custom URL name when there is one, else the
+ * SteamID64. Empty for the example profile, which is what a link without one shows.
+ */
+export function profileKey(p: { url: string; steamid: string; demo?: boolean }) {
+  if (p.demo) return "";
   return p.url.match(/\/id\/([^/]+)/)?.[1] ?? p.steamid;
 }
 
 export function buildShareQuery(profile: string, o: CardOptions) {
-  const q = new URLSearchParams({ [SHARE_PARAMS.profile]: profile });
+  const q = new URLSearchParams();
+  if (profile) q.set(SHARE_PARAMS.profile, profile);
   if (o.format !== "landscape") q.set(SHARE_PARAMS.format, o.format);
   q.set(SHARE_PARAMS.config, encodeConfig(o));
   return q.toString();

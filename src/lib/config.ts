@@ -1,8 +1,9 @@
 /**
- * Real Steam profile shown when someone opens the site for the first time
- * (and by the "View example" button). Override with NEXT_PUBLIC_DEFAULT_PROFILE.
+ * Shown when someone opens the site for the first time (and by "View example").
+ * Empty means the built-in example profile, "Nova"; set NEXT_PUBLIC_DEFAULT_PROFILE
+ * to a real Steam profile to use that instead.
  */
-export const DEFAULT_PROFILE = process.env.NEXT_PUBLIC_DEFAULT_PROFILE || "LethalisUmbra";
+export const DEFAULT_PROFILE = process.env.NEXT_PUBLIC_DEFAULT_PROFILE || "";
 
 /**
  * Public origin, for absolute link-preview URLs. On Vercel it comes from the

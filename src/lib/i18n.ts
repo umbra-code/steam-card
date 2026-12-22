@@ -202,7 +202,7 @@ const ui = {
       "Descarga un PNG o un video MP4, o compártelo directo desde el celular.",
     ],
     disclaimer: "Proyecto independiente. No está afiliado a Valve ni a Steam.",
-    demoBadge: "Sin conexión",
+    demoBadge: "Ejemplo",
   },
   en: {
     tagline: "Your Steam profile, ready to share in any format.",
@@ -324,7 +324,7 @@ const ui = {
       "Download a PNG or an MP4 video, or share it straight from your phone.",
     ],
     disclaimer: "Independent project. Not affiliated with Valve or Steam.",
-    demoBadge: "Offline",
+    demoBadge: "Example",
   },
   pt: {
     tagline: "Seu perfil Steam, pronto para compartilhar em qualquer formato.",
@@ -447,7 +447,7 @@ const ui = {
       "Baixe um PNG ou um vídeo MP4, ou compartilhe direto do celular.",
     ],
     disclaimer: "Projeto independente. Sem afiliação com a Valve ou a Steam.",
-    demoBadge: "Sem conexão",
+    demoBadge: "Exemplo",
   },
 };
 

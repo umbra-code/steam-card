@@ -1,7 +1,8 @@
 "use client";
 
 export function proxied(src: string) {
-  if (/^(data|blob):/.test(src)) return src;
+  // local files (uploads, the example profile's art) need no proxy
+  if (/^(data|blob):/.test(src) || src.startsWith("/")) return src;
   return `/api/asset?src=${encodeURIComponent(src)}`;
 }
 

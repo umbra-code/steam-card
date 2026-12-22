@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { loadFirst, loadImage, loadVideo } from "@/lib/assets";
 import { DEFAULT_PROFILE } from "@/lib/config";
-import { FALLBACK_PROFILE } from "@/lib/demo";
+import { DEMO_PROFILE } from "@/lib/demo";
 import { CARD, LANGS, UI, type Lang } from "@/lib/i18n";
 import {
   buildModel,
@@ -326,9 +326,11 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
   const t = UI[lang];
 
   const [input, setInput] = useState(initial.input);
-  const [profile, setProfile] = useState<SteamProfile>(FALLBACK_PROFILE);
-  // true until the first profile (saved or default) arrives
-  const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState<SteamProfile>(DEMO_PROFILE);
+  // Steam profile to fetch on start: the last one used, or a configured default.
+  // With neither, the example profile is already there.
+  const [startProfile] = useState(() => initial.input || DEFAULT_PROFILE);
+  const [loading, setLoading] = useState(!!startProfile);
   const [error, setError] = useState<string | null>(null);
   const [opts, setOpts] = useState<CardOptions>(initial.opts);
   const [tab, setTab] = useState<Tab>("format");
@@ -341,7 +343,7 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
   const [busy, setBusy] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const stateRef = useRef({ model: buildModel(FALLBACK_PROFILE, DEFAULT_OPTIONS, { art: null, logo: null }), opts, assets, safeZone });
+  const stateRef = useRef({ model: buildModel(DEMO_PROFILE, DEFAULT_OPTIONS, { art: null, logo: null }), opts, assets, safeZone });
   const timeOrigin = useRef(0);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const cancelledRef = useRef(false);
@@ -378,11 +380,11 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
   useEffect(() => {
     if (restored.current) return;
     restored.current = true;
-    requestProfile(initial.input || DEFAULT_PROFILE).then((r) => applyResult(r, false));
+    if (startProfile) requestProfile(startProfile).then((r) => applyResult(r, false));
     // What the link carried now lives in the saved state; a clean URL means a reload
     // won't bring the shared design back over later edits.
     if (location.search) history.replaceState(history.state, "", location.pathname + location.hash);
-  }, [initial.input, applyResult]);
+  }, [startProfile, applyResult]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ lang, opts, input }));
@@ -642,7 +644,13 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
 
   const showExample = () => {
     setInput("");
-    loadProfile(DEFAULT_PROFILE);
+    if (DEFAULT_PROFILE) {
+      loadProfile(DEFAULT_PROFILE);
+    } else {
+      setError(null);
+      setProfile(DEMO_PROFILE);
+      setOpts((o) => ({ ...o, showcaseGame: "" }));
+    }
     document.getElementById("studio")?.scrollIntoView({ behavior: "smooth" });
   };
 
@@ -760,7 +768,7 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
                     <button
                       type="button"
                       className="btn ghost link-btn"
-                      disabled={profile.demo || loading}
+                      disabled={loading}
                       onClick={copyLink}
                       title={t.copyLink}
                       aria-label={linkCopied ? t.linkCopied : t.copyLink}

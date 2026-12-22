@@ -56,7 +56,7 @@ It deploys to [Vercel](https://vercel.com) with no extra configuration. It runs 
 
 | Environment variable          | Default         | Description                                                  |
 | ----------------------------- | --------------- | ------------------------------------------------------------ |
-| `NEXT_PUBLIC_DEFAULT_PROFILE` | `LethalisUmbra` | Profile shown on first visit and by the "View example" button. |
+| `NEXT_PUBLIC_DEFAULT_PROFILE` | *(empty)*       | Steam profile shown on first visit and by "View example". Empty shows "Nova", the built-in example profile. |
 | `SITE_URL`                    | Vercel's production URL | Public origin used in link-preview tags. Only needed outside Vercel. |
 
 ### Shareable links
@@ -72,6 +72,7 @@ src/
 │   ├── api/asset/route.ts     GET /api/asset?src=…         → image proxy
 │   └── api/og/route.ts        GET /api/og?p=…&c=…          → link-preview image
 ├── assets/fonts/              Inter, for server-side rendering
+├── lib/demo.ts                "Nova", the example profile (art: scripts/demo-art.mjs → public/demo)
 ├── lib/
 │   ├── steam.ts               profile scraper (HTML + ?xml=1)
 │   ├── render.ts              canvas renderer: card, background, particles

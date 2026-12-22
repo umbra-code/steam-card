@@ -56,7 +56,7 @@ Se despliega en [Vercel](https://vercel.com) sin configuración extra. También 
 
 | Variable de entorno           | Por defecto     | Descripción                                                     |
 | ----------------------------- | --------------- | --------------------------------------------------------------- |
-| `NEXT_PUBLIC_DEFAULT_PROFILE` | `LethalisUmbra` | Perfil que se muestra en la primera visita y con "Ver ejemplo". |
+| `NEXT_PUBLIC_DEFAULT_PROFILE` | *(vacío)*       | Perfil de Steam que se muestra en la primera visita y con "Ver ejemplo". Vacío muestra a "Nova", el perfil de ejemplo incluido. |
 | `SITE_URL`                    | URL de producción de Vercel | Dominio público que usan las etiquetas de vista previa. Solo hace falta fuera de Vercel. |
 
 ### Enlaces para compartir
@@ -72,6 +72,7 @@ src/
 │   ├── api/asset/route.ts     GET /api/asset?src=…         → proxy de imágenes
 │   └── api/og/route.ts        GET /api/og?p=…&c=…          → imagen de vista previa
 ├── assets/fonts/              Inter, para dibujar en el servidor
+├── lib/demo.ts                "Nova", el perfil de ejemplo (arte: scripts/demo-art.mjs → public/demo)
 ├── lib/
 │   ├── steam.ts               lectura del perfil (HTML + ?xml=1)
 │   ├── render.ts              renderer en canvas: tarjeta, fondo, partículas
