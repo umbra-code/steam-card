@@ -543,16 +543,47 @@ a {
   align-items: center;
   gap: 12px;
 }
-.slider input {
+.slider > input {
   flex: 1;
   accent-color: var(--accent);
 }
 .slider-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   font-size: 13px;
   color: var(--muted);
-  min-width: 48px;
-  text-align: right;
   font-variant-numeric: tabular-nums;
+}
+.slider-value input {
+  width: 58px;
+  padding: 5px 6px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: right;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+.slider-value input::-webkit-inner-spin-button,
+.slider-value input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.slider-value input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.slider-value span {
+  min-width: 12px;
+}
+/* "Center" shortcuts under a pair of position sliders */
+.center-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .inline-color {

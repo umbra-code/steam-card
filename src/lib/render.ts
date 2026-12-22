@@ -61,7 +61,8 @@ export interface CardOptions {
   duration: 10 | 20;
   showcase: "auto" | "custom" | "none";
   showcaseGame: string;
-  custom: { label: string; title: string; subtitle: string; imageX: number };
+  /** imageX/imageY frame the custom artwork (0–100), imageZoom enlarges it */
+  custom: { label: string; title: string; subtitle: string; imageX: number; imageY: number; imageZoom: number };
   stats: StatKey[];
   overrides: { name: string; handle: string; bio: string; location: string };
   cardLang: Lang;
@@ -99,7 +100,7 @@ export const DEFAULT_OPTIONS: CardOptions = {
   duration: 10,
   showcase: "auto",
   showcaseGame: "",
-  custom: { label: "", title: "", subtitle: "", imageX: 50 },
+  custom: { label: "", title: "", subtitle: "", imageX: 50, imageY: 35, imageZoom: 1 },
   stats: ["games", "screenshots", "badges", "reviews"],
   overrides: { name: "", handle: "", bio: "", location: "" },
   cardLang: "es",
@@ -128,6 +129,8 @@ export interface CardModel {
     artFallbacks: string[];
     logo: string | null;
     imageX: number;
+    imageY: number;
+    imageZoom: number;
   } | null;
   friendCode: string;
   qrText: string;
@@ -190,6 +193,8 @@ export function buildModel(
         artFallbacks: isCustom && uploads.art ? [] : fallbacks,
         logo: (isCustom && uploads.logo) || game?.logo || null,
         imageX: isCustom ? c.imageX : 50,
+        imageY: isCustom ? c.imageY : 35,
+        imageZoom: isCustom ? c.imageZoom : 1,
       };
     }
   }
@@ -961,7 +966,7 @@ function drawCard(
     ctx.fillRect(x, y, w, h);
     const artX = x + w * 0.36;
     if (ready(assets.showcaseArt)) {
-      drawCover(ctx, assets.showcaseArt, artX, y, w - (artX - x), h, s.imageX / 100, 0.35);
+      drawCover(ctx, assets.showcaseArt, artX, y, w - (artX - x), h, s.imageX / 100, s.imageY / 100, s.imageZoom);
     } else {
       const ag = ctx.createLinearGradient(artX, y, x + w, y + h);
       ag.addColorStop(0, rgba(pal.accent, 0.15));

@@ -91,25 +91,59 @@ function Field({ label, children, hint }: { label: string; children: React.React
   );
 }
 
+/**
+ * Range input plus an exact value field, for fine adjustments. `scale` converts
+ * the stored value to what's shown (e.g. 0.85 → 85 %).
+ */
 function Slider({
   value,
   min,
   max,
   step = 1,
   onChange,
-  format,
+  suffix = "%",
+  scale = 1,
+  decimals = 0,
+  label,
 }: {
   value: number;
   min: number;
   max: number;
   step?: number;
   onChange: (v: number) => void;
-  format?: (v: number) => string;
+  suffix?: string;
+  scale?: number;
+  decimals?: number;
+  /** accessible name for the number field */
+  label?: string;
 }) {
+  const shown = Number((value * scale).toFixed(decimals));
+  // what's being typed; applied as soon as it's a number, cleared on blur
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = (text: string) => {
+    const n = Number(text.replace(",", "."));
+    if (text.trim() !== "" && Number.isFinite(n)) onChange(Math.min(max, Math.max(min, n / scale)));
+  };
   return (
     <div className="slider">
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
-      <span className="slider-value">{format ? format(value) : value}</span>
+      <input type="range" min={min} max={max} step={step} value={value} aria-label={label} onChange={(e) => onChange(Number(e.target.value))} />
+      <label className="slider-value">
+        <input
+          type="number"
+          inputMode="decimal"
+          aria-label={label}
+          min={min * scale}
+          max={max * scale}
+          step={Number((step * scale).toFixed(4))}
+          value={draft ?? shown}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            commit(e.target.value);
+          }}
+          onBlur={() => setDraft(null)}
+        />
+        <span>{suffix}</span>
+      </label>
     </div>
   );
 }
@@ -849,8 +883,22 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
                     ]}
                   />
                 </Field>
+                <Field label={t.cardX}>
+                  <Slider value={opts.cardX} min={0} max={100} step={0.5} decimals={1} onChange={(v) => set("cardX", v)} label={t.cardX} />
+                </Field>
+                <Field label={t.cardY}>
+                  <Slider value={opts.cardY} min={0} max={100} step={0.5} decimals={1} onChange={(v) => set("cardY", v)} label={t.cardY} />
+                </Field>
+                <div className="center-row">
+                  <button type="button" className="btn ghost small" onClick={() => set("cardX", 50)}>
+                    {t.centerH}
+                  </button>
+                  <button type="button" className="btn ghost small" onClick={() => set("cardY", 50)}>
+                    {t.centerV}
+                  </button>
+                </div>
                 <Field label={t.cardSize}>
-                  <Slider value={opts.cardScale} min={0.6} max={1.2} step={0.01} onChange={(v) => set("cardScale", v)} format={(v) => `${Math.round(v * 100)}%`} />
+                  <Slider value={opts.cardScale} min={0.6} max={1.2} step={0.01} onChange={(v) => set("cardScale", v)} scale={100} label={t.cardSize} />
                 </Field>
                 {opts.format === "story" && (
                   <Toggle label={t.safeZone} checked={safeZone} onChange={setSafeZone} />
@@ -928,26 +976,34 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
                 </Field>
                 {opts.bgMode === "blur" && (
                   <Field label={t.bgBlur}>
-                    <Slider value={opts.bgBlur} min={0} max={100} onChange={(v) => set("bgBlur", v)} format={(v) => `${v}%`} />
+                    <Slider value={opts.bgBlur} min={0} max={100} onChange={(v) => set("bgBlur", v)} label={t.bgBlur} />
                   </Field>
                 )}
                 {opts.bgMode === "tile" && (
                   <>
                     <Field label={t.tileSize}>
-                      <Slider value={opts.tileSize} min={10} max={100} onChange={(v) => set("tileSize", v)} format={(v) => `${Math.round(v)}%`} />
+                      <Slider value={opts.tileSize} min={10} max={100} onChange={(v) => set("tileSize", v)} label={t.tileSize} />
                     </Field>
                     <Toggle label={t.tileMirror} checked={opts.tileMirror} onChange={(v) => set("tileMirror", v)} />
                   </>
                 )}
                 <Field label={t.bgPosition}>
-                  <Slider value={opts.bgX} min={0} max={100} onChange={(v) => set("bgX", v)} format={(v) => `${Math.round(v)}%`} />
+                  <Slider value={opts.bgX} min={0} max={100} step={0.5} decimals={1} onChange={(v) => set("bgX", v)} label={t.bgPosition} />
                 </Field>
                 <Field label={t.bgPositionY}>
-                  <Slider value={opts.bgY} min={0} max={100} onChange={(v) => set("bgY", v)} format={(v) => `${Math.round(v)}%`} />
+                  <Slider value={opts.bgY} min={0} max={100} step={0.5} decimals={1} onChange={(v) => set("bgY", v)} label={t.bgPositionY} />
                 </Field>
+                <div className="center-row">
+                  <button type="button" className="btn ghost small" onClick={() => set("bgX", 50)}>
+                    {t.centerH}
+                  </button>
+                  <button type="button" className="btn ghost small" onClick={() => set("bgY", 50)}>
+                    {t.centerV}
+                  </button>
+                </div>
                 {opts.bgMode !== "tile" && (
                   <Field label={t.bgZoom}>
-                    <Slider value={opts.bgZoom} min={1} max={2.5} step={0.05} onChange={(v) => set("bgZoom", v)} format={(v) => `${v.toFixed(2)}×`} />
+                    <Slider value={opts.bgZoom} min={1} max={2.5} step={0.05} onChange={(v) => set("bgZoom", v)} suffix="×" decimals={2} label={t.bgZoom} />
                   </Field>
                 )}
               </>
@@ -1008,7 +1064,13 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
                       </div>
                     </Field>
                     <Field label={t.imagePosition}>
-                      <Slider value={opts.custom.imageX} min={0} max={100} onChange={(v) => set("custom", { ...opts.custom, imageX: v })} format={(v) => `${v}%`} />
+                      <Slider value={opts.custom.imageX} min={0} max={100} onChange={(v) => set("custom", { ...opts.custom, imageX: v })} label={t.imagePosition} />
+                    </Field>
+                    <Field label={t.imagePositionY}>
+                      <Slider value={opts.custom.imageY} min={0} max={100} onChange={(v) => set("custom", { ...opts.custom, imageY: v })} label={t.imagePositionY} />
+                    </Field>
+                    <Field label={t.imageZoom}>
+                      <Slider value={opts.custom.imageZoom} min={1} max={3} step={0.05} onChange={(v) => set("custom", { ...opts.custom, imageZoom: v })} suffix="×" decimals={2} label={t.imageZoom} />
                     </Field>
                     <p className="hint">{t.optional}</p>
                   </div>

@@ -118,7 +118,7 @@ function sanitize(raw: Diff): Partial<CardOptions> {
     const c = r.custom as Record<string, unknown>;
     out.custom = {
       ...DEFAULT_OPTIONS.custom,
-      ...strip({ label: text(c.label, 40), title: text(c.title, 80), subtitle: text(c.subtitle, 120), imageX: num(c.imageX, 0, 100) }),
+      ...strip({ label: text(c.label, 40), title: text(c.title, 80), subtitle: text(c.subtitle, 120), imageX: num(c.imageX, 0, 100), imageY: num(c.imageY, 0, 100), imageZoom: num(c.imageZoom, 1, 3) }),
     };
   }
   if (r.overrides && typeof r.overrides === "object") {
