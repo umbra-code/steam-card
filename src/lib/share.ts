@@ -110,7 +110,9 @@ function sanitize(raw: Diff): Partial<CardOptions> {
     cardLang: oneOf(r.cardLang, LANGS),
   };
   if (Array.isArray(r.stats)) {
-    out.stats = [...new Set(r.stats.filter((k): k is StatKey => ALL_STATS.includes(k as StatKey)))].slice(0, 4);
+    // Not cut to 4 here: choices the profile doesn't have are kept but not drawn,
+    // and the card shows the first 4 it has.
+    out.stats = [...new Set(r.stats.filter((k): k is StatKey => ALL_STATS.includes(k as StatKey)))];
   }
   if (r.custom && typeof r.custom === "object") {
     const c = r.custom as Record<string, unknown>;

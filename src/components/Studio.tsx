@@ -630,9 +630,13 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
   const availableStats = ALL_STATS.filter((k) => typeof profile.stats[k] === "number");
   const toggleStat = (k: StatKey) => {
     setOpts((o) => {
+      // Only stats this profile has count towards the 4: a choice saved from another
+      // profile (or the defaults) would otherwise fill slots that can't be seen or
+      // unselected. Hidden choices are kept, in case that profile comes back.
       const has = o.stats.includes(k);
       if (has) return { ...o, stats: o.stats.filter((s) => s !== k) };
-      if (o.stats.length >= 4) return o;
+      const shown = o.stats.filter((s) => availableStats.includes(s));
+      if (shown.length >= 4) return o;
       return { ...o, stats: [...o.stats, k] };
     });
   };
