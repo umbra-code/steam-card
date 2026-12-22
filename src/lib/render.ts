@@ -48,6 +48,7 @@ export interface CardOptions {
   bgY: number;
   bgZoom: number;
   particles: boolean;
+  particleStyle: "dust" | "petals" | "snow" | "embers" | "fireflies" | "rain" | "stars";
   particleColor: "original" | "accent" | "custom";
   particleCustom: string;
   density: "light" | "medium" | "high";
@@ -87,6 +88,7 @@ export const DEFAULT_OPTIONS: CardOptions = {
   bgY: 50,
   bgZoom: 1,
   particles: true,
+  particleStyle: "dust",
   particleColor: "original",
   particleCustom: "#ffd166",
   density: "medium",
@@ -504,16 +506,53 @@ function mulberry32(seed: number) {
   };
 }
 
+export type ParticleStyle = CardOptions["particleStyle"];
+export const PARTICLE_STYLES: ParticleStyle[] = ["dust", "petals", "snow", "embers", "fireflies", "rain", "stars"];
+
+/** What "original" color means for each style. */
+const STYLE_COLORS: Record<ParticleStyle, RGB> = {
+  dust: [255, 250, 240],
+  petals: [196, 52, 88],
+  snow: [245, 248, 255],
+  embers: [255, 138, 56],
+  fireflies: [214, 255, 120],
+  rain: [176, 204, 232],
+  stars: [255, 252, 240],
+};
+
+/** How many of each, relative to the "dust" count for the chosen density. */
+const STYLE_AMOUNT: Record<ParticleStyle, number> = {
+  dust: 1,
+  petals: 0.45,
+  snow: 1.3,
+  embers: 0.7,
+  fireflies: 0.35,
+  rain: 1.6,
+  stars: 1.2,
+};
+
 interface Particle {
-  x: number; y: number; r: number; loops: number; tw: number; phase: number; sway: number; sparkle: boolean;
+  x: number;
+  y: number;
+  r: number;
+  /** whole number of trips across the frame per clip, so the video loops */
+  loops: number;
+  tw: number;
+  phase: number;
+  phase2: number;
+  sway: number;
+  sparkle: boolean;
+  /** whole turns per clip (sign = direction) */
+  spin: number;
+  rnd: number;
 }
 const particleCache = new Map<string, Particle[]>();
-function particlesFor(w: number, h: number, density: CardOptions["density"]) {
-  const key = `${w}x${h}:${density}`;
+function particlesFor(w: number, h: number, density: CardOptions["density"], style: ParticleStyle) {
+  const key = `${w}x${h}:${density}:${style}`;
   let list = particleCache.get(key);
   if (!list) {
     const base = { light: 45, medium: 90, high: 160 }[density];
-    const n = Math.round(base * Math.sqrt((w * h) / (1920 * 1080)));
+    const n = Math.round(base * STYLE_AMOUNT[style] * Math.sqrt((w * h) / (1920 * 1080)));
     const rnd = mulberry32(1337);
     list = Array.from({ length: n }, () => ({
       x: rnd(),
@@ -522,19 +561,31 @@ function particlesFor(w: number, h: number, density: CardOptions["density"]) {
       loops: rnd() < 0.7 ? 0 : 1,
       tw: 1 + Math.floor(rnd() * 3),
       phase: rnd(),
+      phase2: rnd(),
       sway: rnd() * 0.012,
       sparkle: rnd() < 0.18,
+      spin: (rnd() < 0.5 ? -1 : 1) * (1 + Math.floor(rnd() * 2)),
+      rnd: rnd(),
     }));
     particleCache.set(key, list);
   }
   return list;
 }
 
+const TAU = Math.PI * 2;
+const wrap01 = (v: number) => ((v % 1) + 1) % 1;
+
 function drawParticles(ctx: CanvasRenderingContext2D, W: number, H: number, o: CardOptions, color: RGB, t: number) {
-  const list = particlesFor(W, H, o.density);
+  const style = o.particleStyle;
+  const list = particlesFor(W, H, o.density, style);
   const u = Math.min(W, H) / 1080;
   const p = t / o.duration; // 0..1, loops seamlessly
-  const TAU = Math.PI * 2;
+  if (style !== "dust") {
+    ctx.save();
+    drawStyled(ctx, style, list, W, H, u, p, color);
+    ctx.restore();
+    return;
+  }
   for (const pt of list) {
     const drift = pt.loops > 0 ? pt.loops * p : 0.04 * Math.sin(TAU * (p + pt.phase));
     let y = (pt.y - drift) % 1;
@@ -563,6 +614,178 @@ function drawParticles(ctx: CanvasRenderingContext2D, W: number, H: number, o: C
       ctx.beginPath();
       ctx.arc(px, py, r, 0, TAU);
       ctx.fill();
+    }
+  }
+}
+
+/**
+ * The other particle styles. Every motion is periodic over the clip (whole loops,
+ * whole turns, whole wobbles), so the last frame flows into the first.
+ */
+function drawStyled(
+  ctx: CanvasRenderingContext2D,
+  style: Exclude<ParticleStyle, "dust">,
+  list: Particle[],
+  W: number,
+  H: number,
+  u: number,
+  p: number,
+  color: RGB,
+) {
+  // positions run a little past the edges so nothing pops in or out
+  const sx = (x: number) => (x * 1.1 - 0.05) * W;
+  const sy = (y: number) => (y * 1.1 - 0.05) * H;
+  const wave = (k: number, ph: number) => Math.sin(TAU * (p * k + ph));
+
+  switch (style) {
+    case "petals": {
+      for (const pt of list) {
+        const loops = pt.rnd < 0.4 ? 2 : 1;
+        const x = sx(wrap01(pt.x + 0.035 * wave(pt.tw, pt.phase)));
+        const y = sy(wrap01(pt.y + loops * p));
+        const s = (7 + pt.r * 4) * u;
+        // tumbling: spins in the plane and flips around its long axis
+        const flip = Math.cos(TAU * (p * pt.tw * 2 + pt.phase2));
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(pt.phase * TAU + pt.spin * TAU * p);
+        ctx.scale(Math.max(0.18, Math.abs(flip)), 1);
+        ctx.beginPath();
+        ctx.moveTo(0, -s);
+        ctx.bezierCurveTo(s * 0.95, -s * 0.55, s * 0.6, s * 0.85, 0, s);
+        ctx.bezierCurveTo(-s * 0.6, s * 0.85, -s * 0.95, -s * 0.55, 0, -s);
+        const shade = flip < 0 ? 0.72 : 1; // the back of the petal is darker
+        ctx.fillStyle = rgba(mix(color, [0, 0, 0], 1 - shade), 0.9);
+        ctx.fill();
+        ctx.strokeStyle = rgba(mix(color, [255, 255, 255], 0.45), 0.5);
+        ctx.lineWidth = 1.2 * u;
+        ctx.stroke();
+        ctx.restore();
+      }
+      return;
+    }
+    case "snow": {
+      for (const pt of list) {
+        const near = pt.rnd < 0.3; // bigger flakes fall faster
+        const x = sx(wrap01(pt.x + 0.02 * wave(pt.tw, pt.phase)));
+        const y = sy(wrap01(pt.y + (near ? 2 : 1) * p));
+        const r = (near ? 2.6 + pt.r * 1.2 : 1 + pt.r * 0.6) * u;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r * 2.2);
+        g.addColorStop(0, rgba(color, near ? 0.95 : 0.75));
+        g.addColorStop(0.45, rgba(color, near ? 0.6 : 0.4));
+        g.addColorStop(1, rgba(color, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r * 2.2, 0, TAU);
+        ctx.fill();
+      }
+      return;
+    }
+    case "embers": {
+      ctx.globalCompositeOperation = "lighter";
+      for (const pt of list) {
+        const loops = pt.rnd < 0.5 ? 1 : 2;
+        const yy = wrap01(pt.y - loops * p);
+        const x = sx(wrap01(pt.x + 0.02 * wave(pt.tw, pt.phase)));
+        const y = sy(yy);
+        const flicker = 0.45 + 0.55 * (0.5 + 0.5 * wave(pt.tw * 3, pt.phase2));
+        // they cool down as they rise
+        const a = flicker * (0.25 + 0.75 * yy);
+        const r = (1 + pt.r * 0.7) * u;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r * 6);
+        g.addColorStop(0, rgba(mix(color, [255, 240, 200], 0.5), a));
+        g.addColorStop(0.2, rgba(color, a * 0.7));
+        g.addColorStop(1, rgba(color, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r * 6, 0, TAU);
+        ctx.fill();
+      }
+      return;
+    }
+    case "fireflies": {
+      ctx.globalCompositeOperation = "lighter";
+      for (const pt of list) {
+        // wander around a home spot and glow on and off
+        const x = (pt.x + 0.05 * wave(pt.tw, pt.phase)) * W;
+        const y = (pt.y + 0.04 * Math.cos(TAU * (p * ((pt.tw % 2) + 1) + pt.phase2))) * H;
+        const glow = Math.max(0, wave(pt.tw, pt.phase2)) ** 2;
+        if (glow < 0.02) continue;
+        const r = (2 + pt.r * 0.6) * u;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r * 8);
+        g.addColorStop(0, rgba(mix(color, [255, 255, 255], 0.6), glow));
+        g.addColorStop(0.15, rgba(color, glow * 0.8));
+        g.addColorStop(1, rgba(color, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r * 8, 0, TAU);
+        ctx.fill();
+      }
+      return;
+    }
+    case "rain": {
+      ctx.lineCap = "round";
+      for (const pt of list) {
+        const loops = 4 + Math.floor(pt.rnd * 3);
+        const x = sx(pt.x);
+        const y = sy(wrap01(pt.y + loops * p));
+        const len = (22 + pt.r * 16) * u;
+        ctx.strokeStyle = rgba(color, 0.18 + pt.rnd * 0.3);
+        ctx.lineWidth = (0.8 + pt.r * 0.35) * u;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + len * 0.18, y - len);
+        ctx.stroke();
+      }
+      return;
+    }
+    case "stars": {
+      for (const pt of list) {
+        const x = pt.x * W;
+        const y = pt.y * H;
+        const a = 0.15 + 0.85 * (0.5 + 0.5 * wave(pt.tw * 2, pt.phase)) ** 3;
+        const r = (0.6 + pt.r * 0.5) * u;
+        ctx.fillStyle = rgba(color, a);
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        ctx.fill();
+        if (pt.sparkle) {
+          ctx.strokeStyle = rgba(color, a * 0.7);
+          ctx.lineWidth = 0.8 * u;
+          const s = r * 5;
+          ctx.beginPath();
+          ctx.moveTo(x - s, y);
+          ctx.lineTo(x + s, y);
+          ctx.moveTo(x, y - s);
+          ctx.lineTo(x, y + s);
+          ctx.stroke();
+        }
+      }
+      // two shooting stars per clip, each in its own time window
+      for (let k = 0; k < 2; k++) {
+        const start = 0.18 + k * 0.5;
+        const q = (p - start) / 0.08;
+        if (q < 0 || q > 1) continue;
+        const rnd = mulberry32(90 + k);
+        const x0 = (0.25 + rnd() * 0.6) * W;
+        const y0 = rnd() * 0.35 * H;
+        const dist = Math.min(W, H) * 0.45;
+        const hx = x0 - dist * q;
+        const hy = y0 + dist * 0.45 * q;
+        const tail = Math.min(W, H) * 0.12;
+        const fade = Math.sin(Math.PI * q);
+        const g = ctx.createLinearGradient(hx, hy, hx + tail, hy - tail * 0.45);
+        g.addColorStop(0, rgba(color, fade));
+        g.addColorStop(1, rgba(color, 0));
+        ctx.strokeStyle = g;
+        ctx.lineWidth = 2.2 * u;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(hx, hy);
+        ctx.lineTo(hx + tail, hy - tail * 0.45);
+        ctx.stroke();
+      }
+      return;
     }
   }
 }
@@ -1320,7 +1543,7 @@ export function renderScene(
         ? pal.accent
         : o.particleColor === "custom"
           ? hexToRgb(o.particleCustom)
-          : [255, 250, 240];
+          : STYLE_COLORS[o.particleStyle];
     drawParticles(ctx, W, H, o, color, t);
   }
 

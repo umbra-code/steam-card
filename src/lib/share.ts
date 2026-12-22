@@ -1,5 +1,5 @@
 import { LANGS } from "./i18n";
-import { DEFAULT_OPTIONS, FORMAT_PRESETS, FORMATS, type CardOptions, type FormatKey } from "./render";
+import { DEFAULT_OPTIONS, FORMAT_PRESETS, FORMATS, PARTICLE_STYLES, type CardOptions, type FormatKey } from "./render";
 import { normalizeHex } from "./themes";
 import { ALL_STATS, type StatKey } from "./types";
 
@@ -94,6 +94,7 @@ function sanitize(raw: Diff): Partial<CardOptions> {
     bgY: num(r.bgY, 0, 100),
     bgZoom: num(r.bgZoom, 1, 2.5),
     particles: bool(r.particles),
+    particleStyle: oneOf(r.particleStyle, PARTICLE_STYLES),
     particleColor: oneOf(r.particleColor, ["original", "accent", "custom"] as const),
     particleCustom: hex(r.particleCustom),
     density: oneOf(r.density, ["light", "medium", "high"] as const),

@@ -15,6 +15,7 @@ import {
   hitCard,
   panBackground,
   panCard,
+  PARTICLE_STYLES,
   renderScene,
   STEAM_LOGO_URL,
   zoomBackground,
@@ -1125,6 +1126,21 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
                 <Toggle label={t.particles} checked={opts.particles} onChange={(v) => set("particles", v)} />
                 {opts.particles && (
                   <>
+                    <Field label={t.particleStyle}>
+                      <div className="chips">
+                        {PARTICLE_STYLES.map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            className={`chip-btn ${opts.particleStyle === s ? "active" : ""}`}
+                            aria-pressed={opts.particleStyle === s}
+                            onClick={() => set("particleStyle", s)}
+                          >
+                            {t.particleStyles[s]}
+                          </button>
+                        ))}
+                      </div>
+                    </Field>
                     <Field label={t.particleColor}>
                       <div className="row">
                         <Segmented
