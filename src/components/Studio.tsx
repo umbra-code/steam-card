@@ -39,6 +39,8 @@ interface Uploads {
   bg: { url: string; video: boolean } | null;
   art: string | null;
   logo: string | null;
+  avatar: string | null;
+  frame: string | null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -369,7 +371,7 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
   const [error, setError] = useState<string | null>(null);
   const [opts, setOpts] = useState<CardOptions>(initial.opts);
   const [tab, setTab] = useState<Tab>("format");
-  const [uploads, setUploads] = useState<Uploads>({ bg: null, art: null, logo: null });
+  const [uploads, setUploads] = useState<Uploads>({ bg: null, art: null, logo: null, avatar: null, frame: null });
   const [assets, setAssets] = useState<CardAssets>(EMPTY_ASSETS);
   const [safeZone, setSafeZone] = useState(false);
   const [hintSeen, setHintSeen] = useState(() => localStorage.getItem(HINT_KEY) === "1");
@@ -445,8 +447,8 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
       const bgSrc = uploads.bg ?? (profile.backgroundVideo ? { url: profile.backgroundVideo, video: true } : profile.background ? { url: profile.background, video: false } : null);
       const emoteSrcs = profile.bio.filter((s) => s.type === "emote" && s.src).map((s) => s.src!);
       const [avatar, frame, flag, badge, background, art, logo, emoteImgs, steamLogo] = await Promise.all([
-        loadImage(profile.avatar),
-        loadImage(profile.frame),
+        loadImage(uploads.avatar ?? profile.avatar),
+        loadImage(uploads.frame ?? profile.frame),
         loadImage(profile.flag),
         loadImage(profile.badge?.icon),
         bgSrc
@@ -467,7 +469,7 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
     return () => {
       alive = false;
     };
-  }, [profile, uploads.bg, showcaseArt, showcaseFallbacks, showcaseLogo]);
+  }, [profile, uploads.bg, uploads.avatar, uploads.frame, showcaseArt, showcaseFallbacks, showcaseLogo]);
 
   // Pause video backgrounds that are no longer used.
   useEffect(() => {
@@ -629,7 +631,7 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(copiedTimer.current), []);
   // Uploads are local files: links can't carry them.
-  const hasUploads = !!(uploads.bg || uploads.art || uploads.logo);
+  const hasUploads = !!(uploads.bg || uploads.art || uploads.logo || uploads.avatar || uploads.frame);
   const copyLink = async () => {
     const url = `${location.origin}/?${buildShareQuery(profileKey(profile), opts)}`;
     try {
@@ -1093,6 +1095,25 @@ export default function Studio({ fontFamily }: { fontFamily: string }) {
                   </div>
                 </Field>
 
+                <Field label={t.avatarImage}>
+                  <div className="row">
+                    <FileButton label={t.changeAvatar} accept="image/*" onFile={(f) => replaceUpload("avatar", URL.createObjectURL(f))} />
+                    {uploads.avatar && (
+                      <button type="button" className="btn ghost small" onClick={() => replaceUpload("avatar", null)}>
+                        {t.remove}
+                      </button>
+                    )}
+                  </div>
+                  <div className="row">
+                    <FileButton label={t.changeFrame} accept="image/png,image/webp,image/gif,image/svg+xml" onFile={(f) => replaceUpload("frame", URL.createObjectURL(f))} />
+                    {uploads.frame && (
+                      <button type="button" className="btn ghost small" onClick={() => replaceUpload("frame", null)}>
+                        {t.remove}
+                      </button>
+                    )}
+                  </div>
+                  <div className="hint">{t.frameHint}</div>
+                </Field>
                 <Field label={t.profileFields}>
                   <div className="grid2">
                     <input placeholder={`${t.displayName} · ${profile.name}`} value={opts.overrides.name} onChange={(e) => set("overrides", { ...opts.overrides, name: e.target.value })} />
